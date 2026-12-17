@@ -134,4 +134,19 @@ export interface AutoRideTelemetry {
   isAutoDetected: boolean;
 }
 
+export type CommuterTipCategory = 'new_timing' | 'timing_change' | 'route_info' | 'other';
+
+export interface CommuterTip {
+  id: string;
+  category: CommuterTipCategory;
+  routeId: RouteId | 'general';
+  busName: string;
+  suggestedTime: string;
+  message: string;
+  senderName: string;
+  status: 'new' | 'reviewed';
+  timestamp: number;
+}
+
+
 

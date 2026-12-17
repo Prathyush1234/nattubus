@@ -154,6 +154,49 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidCommuterTip(data) {
+      return data.keys().hasAll([
+          'category',
+          'routeId',
+          'busName',
+          'suggestedTime',
+          'message',
+          'senderName',
+          'status',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'category',
+          'routeId',
+          'busName',
+          'suggestedTime',
+          'message',
+          'senderName',
+          'status',
+          'timestamp',
+          'createdAt'
+        ])
+        && data.category is string
+        && data.category in ['new_timing', 'timing_change', 'route_info', 'other']
+        && data.routeId is string
+        && (data.routeId == 'general' || isValidRouteId(data.routeId))
+        && data.busName is string
+        && data.busName.size() <= 80
+        && data.suggestedTime is string
+        && data.suggestedTime.size() <= 32
+        && data.message is string
+        && data.message.size() >= 3
+        && data.message.size() <= 600
+        && data.senderName is string
+        && data.senderName.size() <= 80
+        && data.status is string
+        && data.status == 'new'
+        && data.timestamp is int
+        && data.timestamp > 0
+        && data.createdAt == request.time;
+    }
+
     // Connection test document (read-only)
     match /test/connection {
       allow get: if true;
@@ -213,6 +256,17 @@ service cloud.firestore {
           'active',
           'updatedAt'
         ]);
+      allow delete: if isAdmin();
+    }
+
+    // Commuter tips / bus info shared with Admin (public create with strict schema, admin-only read/update/delete)
+    match /commuter_tips/{tipId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(tipId) && isValidCommuterTip(incoming());
+      allow update: if isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().status is string
+        && incoming().status in ['new', 'reviewed'];
       allow delete: if isAdmin();
     }
 

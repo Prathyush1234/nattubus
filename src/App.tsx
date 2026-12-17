@@ -6,16 +6,21 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { LiveMapView } from './components/LiveMapView';
 import { RoutesView } from './components/RoutesView';
+import { ShareTipModal } from './components/ShareTipModal';
 import { UpdatePromptBanner } from './components/UpdatePromptBanner';
 import { ADMIN_EMAIL, CURRENT_WEB_VERSION } from './constants/version';
 import { HUB_COORDS, INITIAL_BUS_SCHEDULES, ROUTE_MAP } from './data/busSchedules';
 import {
   addReportToCloud,
   auth,
+  deleteCommuterTip,
+  markCommuterTipReviewed,
   publishReleaseConfigToCloud,
   publishSchedulesToCloud,
   signInAdminWithGoogle,
   signOutAdmin,
+  submitCommuterTipToCloud,
+  subscribeCommuterTips,
   subscribeLiveRides,
   subscribeReleaseConfig,
   subscribeReports,
@@ -28,6 +33,7 @@ import {
   BusScheduleItem,
   BusStatusType,
   CloudLiveRide,
+  CommuterTip,
   CrowdsourcedReport,
   RouteId,
   SharedRideState,
@@ -155,7 +161,9 @@ export default function App() {
 
   // Hidden Admin Modal & Firebase Cloud Sync state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isShareTipOpen, setIsShareTipOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [commuterTips, setCommuterTips] = useState<CommuterTip[]>([]);
   const [scheduleVersion, setScheduleVersion] = useState<number>(1);
   const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig | null>(null);
   const [cloudLiveRides, setCloudLiveRides] = useState<CloudLiveRide[]>([]);
@@ -339,6 +347,23 @@ export default function App() {
       unsubRides();
     };
   }, []);
+
+  const isAuthorizedAdmin = Boolean(
+    adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
+  // Admin-only real-time subscription for commuter bus tips/messages
+  useEffect(() => {
+    if (!isAuthorizedAdmin) {
+      setCommuterTips([]);
+      return;
+    }
+    const unsubTips = subscribeCommuterTips(
+      (tips) => setCommuterTips(tips),
+      (err) => console.warn('Commuter tips subscription note:', err)
+    );
+    return () => unsubTips();
+  }, [isAuthorizedAdmin]);
 
   // Expose Kodular WebViewer JS bridge and poll /version.json on focus for newly deployed web updates
   useEffect(() => {
@@ -828,10 +853,6 @@ export default function App() {
     handleSubmitStatus(activeRideTelemetry.bus, activeRideTelemetry.derivedStatus, true);
   }, [sharedRide.active, activeRideTelemetry, handleSubmitStatus]);
 
-  const isAuthorizedAdmin = Boolean(
-    adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
-
   const syncSchedulesIfAdmin = useCallback(
     (nextSchedules: BusScheduleItem[]) => {
       if (!isAuthorizedAdmin) return;
@@ -911,6 +932,36 @@ export default function App() {
       await publishReleaseConfigToCloud(config);
       setReleaseConfig(config);
       showToast('പുതിയ അപ്‌ഡേറ്റ് എല്ലാവരിലേക്കും അയച്ചു · Update Published');
+    },
+    [showToast]
+  );
+
+  const handleSubmitCommuterTip = useCallback(
+    async (tipData: Omit<CommuterTip, 'id' | 'status' | 'timestamp'>) => {
+      const tip: CommuterTip = {
+        ...tipData,
+        id: `tip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        status: 'new',
+        timestamp: Date.now(),
+      };
+      await submitCommuterTipToCloud(tip);
+      showToast('വിവരങ്ങൾ അഡ്മിന് അയച്ചു · Info sent to Admin');
+    },
+    [showToast]
+  );
+
+  const handleMarkTipReviewed = useCallback(
+    async (tipId: string) => {
+      await markCommuterTipReviewed(tipId);
+      showToast('പരിശോധിച്ചതായി രേഖപ്പെടുത്തി · Marked as reviewed');
+    },
+    [showToast]
+  );
+
+  const handleDeleteTip = useCallback(
+    async (tipId: string) => {
+      await deleteCommuterTip(tipId);
+      showToast('സന്ദേശം നീക്കം ചെയ്തു · Message deleted');
     },
     [showToast]
   );
@@ -1009,6 +1060,7 @@ export default function App() {
               setActiveTab('map');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onOpenShareTip={() => setIsShareTipOpen(true)}
           />
         )}
 
@@ -1026,6 +1078,7 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onTrackBus={handleTrackBus}
+            onOpenShareTip={() => setIsShareTipOpen(true)}
           />
         )}
 
@@ -1089,6 +1142,16 @@ export default function App() {
         onSyncAllSchedulesToCloud={handleSyncAllSchedulesToCloud}
         releaseConfig={releaseConfig}
         onPublishReleaseConfig={handlePublishReleaseConfig}
+        commuterTips={commuterTips}
+        onMarkTipReviewed={handleMarkTipReviewed}
+        onDeleteTip={handleDeleteTip}
+      />
+
+      <ShareTipModal
+        isOpen={isShareTipOpen}
+        onClose={() => setIsShareTipOpen(false)}
+        defaultRouteId={activeTab === 'routes' ? selectedRoute : undefined}
+        onSubmitTip={handleSubmitCommuterTip}
       />
     </div>
   );

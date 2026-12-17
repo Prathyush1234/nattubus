@@ -206,6 +206,60 @@
         }
       },
       "required": ["email", "role"]
+    },
+    "CommuterTip": {
+      "title": "CommuterTip",
+      "description": "User-submitted bus timing updates, route info, and messages sent privately to the Admin.",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": ["new_timing", "timing_change", "route_info", "other"]
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "busName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "suggestedTime": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "message": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 600
+        },
+        "senderName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed"]
+        },
+        "timestamp": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "category",
+        "routeId",
+        "busName",
+        "suggestedTime",
+        "message",
+        "senderName",
+        "status",
+        "timestamp",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -228,6 +282,10 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Admin role documents keyed by Firebase Auth UID."
+    },
+    "/commuter_tips/{tipId}": {
+      "schema": { "$ref": "#/entities/CommuterTip" },
+      "description": "Admin-readable commuter messages, route updates, and bus timing submissions."
     }
   }
 }

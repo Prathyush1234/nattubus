@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocFromServer,
   getFirestore,
@@ -19,6 +20,7 @@ import {
   setDoc,
   Timestamp,
   Unsubscribe,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -26,6 +28,8 @@ import {
   AppReleaseConfig,
   BusScheduleItem,
   CloudLiveRide,
+  CommuterTip,
+  CommuterTipCategory,
   CrowdsourcedReport,
   RouteId,
 } from './types/bus';
@@ -362,5 +366,77 @@ export async function upsertLiveRideToCloud(ride: {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function submitCommuterTipToCloud(tip: CommuterTip): Promise<void> {
+  const path = `commuter_tips/${tip.id}`;
+  try {
+    await setDoc(doc(db, 'commuter_tips', tip.id), {
+      category: tip.category,
+      routeId: tip.routeId,
+      busName: tip.busName.trim().slice(0, 80),
+      suggestedTime: tip.suggestedTime.trim().slice(0, 32),
+      message: tip.message.trim().slice(0, 600),
+      senderName: tip.senderName.trim().slice(0, 80),
+      status: 'new',
+      timestamp: Math.floor(tip.timestamp),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeCommuterTips(
+  onUpdate: (tips: CommuterTip[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'commuter_tips';
+  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const tips: CommuterTip[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          category: (data.category ?? 'other') as CommuterTipCategory,
+          routeId: (data.routeId ?? 'general') as RouteId | 'general',
+          busName: String(data.busName ?? ''),
+          suggestedTime: String(data.suggestedTime ?? ''),
+          message: String(data.message ?? ''),
+          senderName: String(data.senderName ?? ''),
+          status: data.status === 'reviewed' ? 'reviewed' : 'new',
+          timestamp: Number(data.timestamp ?? Date.now()),
+        };
+      });
+      onUpdate(tips);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export async function markCommuterTipReviewed(tipId: string): Promise<void> {
+  const path = `commuter_tips/${tipId}`;
+  try {
+    await updateDoc(doc(db, 'commuter_tips', tipId), { status: 'reviewed' });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommuterTip(tipId: string): Promise<void> {
+  const path = `commuter_tips/${tipId}`;
+  try {
+    await deleteDoc(doc(db, 'commuter_tips', tipId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
