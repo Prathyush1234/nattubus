@@ -1,13 +1,14 @@
-import { CheckCircle2, MessageSquarePlus, Send, X } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { CheckCircle2, ExternalLink, MessageCircle, X } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { ROUTES } from '../data/busSchedules';
-import { CommuterTip, CommuterTipCategory, RouteId } from '../types/bus';
+import { CommuterTipCategory, RouteId } from '../types/bus';
+import { notifyKodularOpenExternalUrl } from '../utils/kodular';
 
 interface ShareTipModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultRouteId?: RouteId | 'all';
-  onSubmitTip: (tip: Omit<CommuterTip, 'id' | 'status' | 'timestamp'>) => Promise<void>;
+  whatsappNumber?: string;
 }
 
 const CATEGORIES: { id: CommuterTipCategory; ml: string; en: string }[] = [
@@ -17,33 +18,75 @@ const CATEGORIES: { id: CommuterTipCategory; ml: string; en: string }[] = [
   { id: 'other', ml: 'മറ്റുള്ളവ', en: 'Other' },
 ];
 
+function normalizeWhatsappDigits(raw: string | undefined): string {
+  const digits = (raw ?? '').replace(/\D/g, '').slice(0, 20);
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
 export function ShareTipModal({
   isOpen,
   onClose,
   defaultRouteId,
-  onSubmitTip,
+  whatsappNumber,
 }: ShareTipModalProps) {
   const [category, setCategory] = useState<CommuterTipCategory>('new_timing');
   const [routeId, setRouteId] = useState<RouteId | 'general'>(
     defaultRouteId && defaultRouteId !== 'all' ? defaultRouteId : 'kottakkadavu'
   );
   const [busName, setBusName] = useState('');
+  const [suggestedTime, setSuggestedTime] = useState('');
+  const [message, setMessage] = useState('');
+  const [senderName, setSenderName] = useState('');
+  const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen && defaultRouteId && defaultRouteId !== 'all') {
       setRouteId(defaultRouteId);
     }
   }, [isOpen, defaultRouteId]);
-  const [suggestedTime, setSuggestedTime] = useState('');
-  const [message, setMessage] = useState('');
-  const [senderName, setSenderName] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const cleanPhone = useMemo(
+    () => normalizeWhatsappDigits(whatsappNumber),
+    [whatsappNumber]
+  );
+
+  const whatsappText = useMemo(() => {
+    const catMeta = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
+    const routeObj = routeId !== 'general' ? ROUTES.find((r) => r.id === routeId) : null;
+    const routeText = routeObj
+      ? `${routeObj.nameMl} (${routeObj.nameEn})`
+      : 'പൊതുവായ വിവരം (All Routes)';
+
+    const lines = [
+      `*നാട്ടുബസ് വിവരങ്ങൾ · Nattubus Info*`,
+      `• തരം / Type: ${catMeta.ml} (${catMeta.en})`,
+      `• റൂട്ട് / Route: ${routeText}`,
+    ];
+    if (busName.trim()) {
+      lines.push(`• ബസ് / Bus: ${busName.trim()}`);
+    }
+    if (suggestedTime.trim()) {
+      lines.push(`• സമയം / Time: ${suggestedTime.trim()}`);
+    }
+    lines.push(`• വിവരം / Details: ${message.trim()}`);
+    if (senderName.trim()) {
+      lines.push(`• അയച്ചത് / From: ${senderName.trim()}`);
+    }
+    return lines.join('\n');
+  }, [category, routeId, busName, suggestedTime, message, senderName]);
+
+  const whatsappUrl = useMemo(() => {
+    const encoded = encodeURIComponent(whatsappText);
+    return cleanPhone
+      ? `https://wa.me/${cleanPhone}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+  }, [cleanPhone, whatsappText]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = async (e: FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmedMessage = message.trim();
     if (trimmedMessage.length < 3) {
@@ -51,35 +94,32 @@ export function ShareTipModal({
       return;
     }
 
-    setIsSubmitting(true);
     setErrorMsg(null);
-    try {
-      await onSubmitTip({
-        category,
-        routeId,
-        busName: busName.trim(),
-        suggestedTime: suggestedTime.trim(),
-        message: trimmedMessage,
-        senderName: senderName.trim(),
-      });
-      setSubmitted(true);
-      setBusName('');
-      setSuggestedTime('');
-      setMessage('');
-      setSenderName('');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'അയയ്ക്കാൻ സാധിച്ചില്ല. ദയവായി വീണ്ടും ശ്രമിക്കുക.'
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+    const targetUrl = whatsappUrl;
+    notifyKodularOpenExternalUrl(targetUrl);
+
+    const anchor = document.createElement('a');
+    anchor.href = targetUrl;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+
+    setSubmittedUrl(targetUrl);
+  };
+
+  const handleReset = () => {
+    setSubmittedUrl(null);
+    setBusName('');
+    setSuggestedTime('');
+    setMessage('');
+    setSenderName('');
+    setErrorMsg(null);
   };
 
   const handleClose = () => {
-    setSubmitted(false);
+    setSubmittedUrl(null);
     setErrorMsg(null);
     onClose();
   };
@@ -96,17 +136,17 @@ export function ShareTipModal({
         <div className="px-5 py-4 border-b border-[#E5DBC8] dark:border-[#1E2520] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
-              <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
               <h2
                 id="share-tip-title"
                 className="font-brand text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 truncate"
               >
-                അഡ്മിനെ അറിയിക്കുക · Share Bus Info
+                WhatsApp വഴി അയയ്ക്കുക · Share on WhatsApp
               </h2>
               <p className="text-xs text-stone-500 dark:text-zinc-400 truncate">
-                ബസ് സമയ മാറ്റങ്ങളോ പുതിയ റൂട്ട് വിവരങ്ങളോ നേരിട്ട് അയയ്ക്കാം
+                ബസ് സമയ മാറ്റങ്ങളോ പുതിയ റൂട്ട് വിവരങ്ങളോ WhatsApp വഴി അയയ്ക്കാം
               </p>
             </div>
           </div>
@@ -114,7 +154,7 @@ export function ShareTipModal({
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close share info modal"
+            aria-label="Close WhatsApp share modal"
             className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-zinc-900 border border-[#E5DBC8] dark:border-zinc-800 text-stone-700 dark:text-zinc-200 flex items-center justify-center"
           >
             <X className="w-5 h-5" />
@@ -122,31 +162,41 @@ export function ShareTipModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          {submitted ? (
+          {submittedUrl ? (
             <div className="py-6 text-center space-y-4">
               <span className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
               </span>
               <div className="space-y-1.5">
                 <h3 className="font-brand text-lg font-bold text-stone-900 dark:text-stone-100">
-                  നന്ദി! വിവരങ്ങൾ അഡ്മിന് അയച്ചിട്ടുണ്ട്
+                  WhatsApp സന്ദേശം തയ്യാറാണ്!
                 </h3>
                 <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400">
-                  Thank you! Your bus timing / route update has been sent to the admin.
+                  WhatsApp തുറന്നിട്ടില്ലെങ്കിൽ താഴെയുള്ള ബട്ടണിൽ അമർത്തുക.
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-3 pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                <a
+                  href={submittedUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => notifyKodularOpenExternalUrl(submittedUrl)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                  <span>WhatsApp തുറക്കുക · Open WhatsApp</span>
+                </a>
                 <button
                   type="button"
-                  onClick={() => setSubmitted(false)}
+                  onClick={handleReset}
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-[#E5DBC8] dark:border-zinc-700 text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-200"
                 >
-                  മറ്റൊന്ന് അയയ്ക്കുക · Send Another
+                  മറ്റൊന്ന് എഴുതുക · New Message
                 </button>
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-200 dark:bg-zinc-800 text-xs sm:text-sm font-semibold text-stone-800 dark:text-stone-200"
                 >
                   ശരി · Done
                 </button>
@@ -173,7 +223,11 @@ export function ShareTipModal({
                         }`}
                       >
                         <div>{cat.ml}</div>
-                        <div className={`text-[11px] font-normal ${active ? 'text-emerald-100' : 'text-stone-500 dark:text-zinc-400'}`}>
+                        <div
+                          className={`text-[11px] font-normal ${
+                            active ? 'text-emerald-100' : 'text-stone-500 dark:text-zinc-400'
+                          }`}
+                        >
                           {cat.en}
                         </div>
                       </button>
@@ -285,15 +339,10 @@ export function ShareTipModal({
 
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <Send className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {isSubmitting
-                    ? 'അയയ്ക്കുന്നു... · Sending...'
-                    : 'അഡ്മിന് അയയ്ക്കുക · Send to Admin'}
-                </span>
+                <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                <span>WhatsApp-ൽ അയയ്ക്കുക · Send via WhatsApp</span>
               </button>
             </form>
           )}

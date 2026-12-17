@@ -264,15 +264,15 @@ export function RoutesView({
         </div>
       )}
 
-      {/* Share Route Timing / Bus Info with Admin */}
-      <section aria-label="Suggest timing update to admin">
+      {/* Share Route Timing / Bus Info via WhatsApp */}
+      <section aria-label="Share timing update via WhatsApp">
         <div className="rounded-3xl bg-white/95 dark:bg-[#131C16] border border-[#E6DDD0] dark:border-[#233228] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-[0_2px_10px_-4px_rgba(68,52,32,0.08)]">
           <div className="space-y-0.5">
             <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
               ബസ് സമയത്തിൽ മാറ്റമുണ്ടോ? · Missing or Changed Bus Timing?
             </h2>
             <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400">
-              ഈ റൂട്ടിലെ പുതിയ ബസുകളെക്കുറിച്ചും സമയത്തെക്കുറിച്ചും അഡ്മിനെ അറിയിക്കാം.
+              ഈ റൂട്ടിലെ പുതിയ ബസുകളെക്കുറിച്ചും സമയത്തെക്കുറിച്ചും WhatsApp വഴി അറിയിക്കാം.
             </p>
           </div>
           <button
@@ -281,7 +281,7 @@ export function RoutesView({
             className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
             <MessageSquarePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>അഡ്മിനെ അറിയിക്കുക · Share Info</span>
+            <span>WhatsApp വഴി അയയ്ക്കുക · WhatsApp</span>
           </button>
         </div>
       </section>

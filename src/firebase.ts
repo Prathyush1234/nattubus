@@ -201,6 +201,14 @@ function normalizeGithubRepoField(raw?: string): string {
   return /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(candidate) ? candidate.slice(0, 120) : '';
 }
 
+function normalizeWhatsappField(raw?: string): string {
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `91${digits}`;
+  return digits.slice(0, 20);
+}
+
 export function subscribeReleaseConfig(
   onUpdate: (config: AppReleaseConfig) => void,
   onError?: (err: unknown) => void
@@ -219,6 +227,7 @@ export function subscribeReleaseConfig(
         kodularVersionName: String(data.kodularVersionName ?? '1.0.0'),
         apkDownloadUrl: String(data.apkDownloadUrl ?? ''),
         githubRepo: typeof data.githubRepo === 'string' ? data.githubRepo : '',
+        whatsappNumber: typeof data.whatsappNumber === 'string' ? data.whatsappNumber : '',
         releaseNotesMl: String(data.releaseNotesMl ?? ''),
         releaseNotesEn: String(data.releaseNotesEn ?? ''),
         isMandatory: Boolean(data.isMandatory),
@@ -250,6 +259,7 @@ export async function publishReleaseConfigToCloud(
       kodularVersionName: config.kodularVersionName.trim().slice(0, 32),
       apkDownloadUrl: config.apkDownloadUrl.trim().slice(0, 500),
       githubRepo: normalizeGithubRepoField(config.githubRepo),
+      whatsappNumber: normalizeWhatsappField(config.whatsappNumber),
       releaseNotesMl: config.releaseNotesMl.trim().slice(0, 300),
       releaseNotesEn: config.releaseNotesEn.trim().slice(0, 300),
       isMandatory: Boolean(config.isMandatory),

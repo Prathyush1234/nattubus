@@ -1,13 +1,12 @@
 import { User } from 'firebase/auth';
 import {
   Check,
-  CheckCircle2,
   Cloud,
   GitBranch,
   Lock,
   LogIn,
   LogOut,
-  MessageSquare,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -18,17 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ADMIN_EMAIL, CURRENT_WEB_VERSION, DEFAULT_GITHUB_REPO } from '../constants/version';
-import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
-  AppReleaseConfig,
-  BusScheduleItem,
-  CommuterTip,
-  CommuterTipCategory,
-  RouteId,
-} from '../types/bus';
+  ADMIN_EMAIL,
+  CURRENT_WEB_VERSION,
+  DEFAULT_GITHUB_REPO,
+  DEFAULT_WHATSAPP_NUMBER,
+} from '../constants/version';
+import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
+import { AppReleaseConfig, BusScheduleItem, RouteId } from '../types/bus';
 import { fetchLatestGithubUpdate, normalizeGithubRepo } from '../utils/githubUpdates';
-import { formatTime12hFrom24h, formatTime12hTo24h, formatTimeAgo } from '../utils/time';
+import { formatTime12hFrom24h, formatTime12hTo24h } from '../utils/time';
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -44,33 +42,11 @@ interface AdminModalProps {
   onSyncAllSchedulesToCloud: () => Promise<void>;
   releaseConfig: AppReleaseConfig | null;
   onPublishReleaseConfig: (config: AppReleaseConfig) => Promise<void>;
-  commuterTips: CommuterTip[];
-  onMarkTipReviewed: (tipId: string) => Promise<void>;
-  onDeleteTip: (tipId: string) => Promise<void>;
+  whatsappNumber?: string;
+  onSaveWhatsappNumber: (whatsappNumber: string) => Promise<void>;
 }
 
 const ADMIN_PIN = '472544';
-
-const TIP_CATEGORY_LABELS: Record<CommuterTipCategory, { ml: string; en: string }> = {
-  new_timing: { ml: 'പുതിയ ബസ് സമയം', en: 'New Bus' },
-  timing_change: { ml: 'സമയ മാറ്റം', en: 'Time Change' },
-  route_info: { ml: 'റൂട്ട് വിവരം', en: 'Route Info' },
-  other: { ml: 'മറ്റുള്ളവ', en: 'Other' },
-};
-
-function parseSuggestedTime24(raw: string): string | null {
-  const cleaned = raw.trim().toUpperCase();
-  if (!cleaned) return null;
-  if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(cleaned)) {
-    const [h, m] = cleaned.split(':');
-    return `${h.padStart(2, '0')}:${m}`;
-  }
-  const match = cleaned.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
-  if (match) {
-    return formatTime12hTo24h(cleaned);
-  }
-  return null;
-}
 
 const START_PLACE_OPTIONS: { value: string; label: string }[] = [
   { value: 'കോട്ടക്കടവ്', label: 'കോട്ടക്കടവ് (Kottakkadavu)' },
@@ -102,14 +78,13 @@ export function AdminModal({
   onSyncAllSchedulesToCloud,
   releaseConfig,
   onPublishReleaseConfig,
-  commuterTips,
-  onMarkTipReviewed,
-  onDeleteTip,
+  whatsappNumber: propWhatsappNumber,
+  onSaveWhatsappNumber,
 }: AdminModalProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
-  const [adminSection, setAdminSection] = useState<'schedules' | 'updates' | 'tips'>('schedules');
+  const [adminSection, setAdminSection] = useState<'schedules' | 'updates'>('schedules');
   const [isBusyCloud, setIsBusyCloud] = useState(false);
   const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
 
@@ -140,7 +115,7 @@ export function AdminModal({
 
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Release / Kodular update publisher state
+  // Release / Kodular update & WhatsApp publisher state
   const [webVersion, setWebVersion] = useState(releaseConfig?.webVersion ?? CURRENT_WEB_VERSION);
   const [kodularVersionCode, setKodularVersionCode] = useState(
     String(releaseConfig?.kodularVersionCode ?? 1)
@@ -151,6 +126,9 @@ export function AdminModal({
   const [apkDownloadUrl, setApkDownloadUrl] = useState(releaseConfig?.apkDownloadUrl ?? '');
   const [githubRepo, setGithubRepo] = useState(
     releaseConfig?.githubRepo ?? DEFAULT_GITHUB_REPO
+  );
+  const [whatsappNumber, setWhatsappNumber] = useState(
+    releaseConfig?.whatsappNumber ?? propWhatsappNumber ?? DEFAULT_WHATSAPP_NUMBER
   );
   const [isCheckingGithub, setIsCheckingGithub] = useState(false);
   const [releaseNotesMl, setReleaseNotesMl] = useState(
@@ -170,18 +148,16 @@ export function AdminModal({
     if (releaseConfig.githubRepo !== undefined) {
       setGithubRepo(releaseConfig.githubRepo || DEFAULT_GITHUB_REPO);
     }
+    if (releaseConfig.whatsappNumber !== undefined) {
+      setWhatsappNumber(releaseConfig.whatsappNumber || propWhatsappNumber || DEFAULT_WHATSAPP_NUMBER);
+    }
     setReleaseNotesMl(releaseConfig.releaseNotesMl);
     setReleaseNotesEn(releaseConfig.releaseNotesEn);
     setIsMandatory(releaseConfig.isMandatory);
-  }, [releaseConfig]);
+  }, [releaseConfig, propWhatsappNumber]);
 
   const isAuthorizedAdminEmail = Boolean(
     adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
-
-  const unreadTipsCount = useMemo(
-    () => commuterTips.filter((t) => t.status === 'new').length,
-    [commuterTips]
   );
 
   const filteredList = useMemo(() => {
@@ -357,13 +333,13 @@ export function AdminModal({
           </form>
         ) : (
           <>
-            {/* Pinned Section Switcher: Bus Timings vs Commuter Tips vs App/Kodular Updates */}
+            {/* Pinned Section Switcher: Bus Timings vs App/Kodular Updates & WhatsApp */}
             <div className="px-4 sm:px-6 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950/60 shrink-0">
               <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-stone-200/70 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setAdminSection('schedules')}
-                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-[11px] sm:text-sm font-semibold transition-colors truncate ${
+                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors truncate ${
                     adminSection === 'schedules'
                       ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
                       : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
@@ -373,25 +349,8 @@ export function AdminModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAdminSection('tips')}
-                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-[11px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                    adminSection === 'tips'
-                      ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
-                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">സന്ദേശങ്ങൾ · Tips</span>
-                  {unreadTipsCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-700 text-white text-[10px] font-bold tabular-nums leading-none">
-                      {unreadTipsCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
                   onClick={() => setAdminSection('updates')}
-                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-[11px] sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     adminSection === 'updates'
                       ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
                       : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
@@ -855,151 +814,56 @@ export function AdminModal({
               </ul>
             </div>
               </>
-            ) : adminSection === 'tips' ? (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-stone-900 dark:text-zinc-100">
-                      യാത്രക്കാർ അയച്ച ബസ് വിവരങ്ങൾ · Commuter Tips ({commuterTips.length})
-                    </h3>
-                    <p className="text-xs text-stone-500 dark:text-zinc-400">
-                      ഉപയോക്താക്കൾ പങ്കുവെച്ച പുതിയ സമയങ്ങളും വിവരങ്ങളും ഇവിടെ കാണാം.
-                    </p>
+            ) : (
+              <div className="space-y-5">
+                {/* Admin WhatsApp Number Configuration */}
+                <div className="rounded-2xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-4 space-y-2.5">
+                  <label className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-stone-900 dark:text-zinc-100">
+                    <MessageCircle className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    <span>Admin WhatsApp Number (യാത്രക്കാരിൽ നിന്ന് ബസ് വിവരങ്ങൾ ലഭിക്കാൻ)</span>
+                  </label>
+                  <p className="text-xs text-stone-500 dark:text-zinc-400">
+                    രാജ്യ കോഡ് സഹിതം നമ്പർ നൽകുക (ഉദാ: 919876543210). 10 അക്ക നമ്പർ നൽകിയാൽ ഓട്ടോമാറ്റിക്കായി 91 ചേർക്കും.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={20}
+                      value={whatsappNumber}
+                      onChange={(e) => setWhatsappNumber(e.target.value)}
+                      placeholder="919876543210"
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={isBusyCloud}
+                      onClick={async () => {
+                        setIsBusyCloud(true);
+                        setCloudStatusMsg(null);
+                        try {
+                          await onSaveWhatsappNumber(whatsappNumber);
+                          setCloudStatusMsg(
+                            isAuthorizedAdminEmail
+                              ? 'WhatsApp നമ്പർ എല്ലാവരിലേക്കും സേവ് ചെയ്തു · Saved!'
+                              : 'WhatsApp നമ്പർ ഈ ഉപകരണത്തിൽ സേവ് ചെയ്തു (എല്ലാവരിലേക്കും എത്താൻ Google Sign-In ചെയ്യുക).'
+                          );
+                        } catch (err) {
+                          setCloudStatusMsg(
+                            err instanceof Error ? err.message : 'Failed to save WhatsApp number'
+                          );
+                        } finally {
+                          setIsBusyCloud(false);
+                        }
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>നമ്പർ സേവ് ചെയ്യുക · Save Number</span>
+                    </button>
                   </div>
                 </div>
 
-                {!isAuthorizedAdminEmail ? (
-                  <div className="rounded-2xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-5 text-center space-y-2">
-                    <p className="text-sm font-semibold text-stone-800 dark:text-zinc-200">
-                      സന്ദേശങ്ങൾ കാണാൻ മുകളിലെ Google Sign-In ചെയ്യുക
-                    </p>
-                    <p className="text-xs text-stone-500 dark:text-zinc-400">
-                      Sign in with your admin Google account ({ADMIN_EMAIL}) above to read commuter
-                      submissions.
-                    </p>
-                  </div>
-                ) : commuterTips.length === 0 ? (
-                  <div className="rounded-2xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-6 text-center space-y-1.5">
-                    <p className="text-sm font-semibold text-stone-800 dark:text-zinc-200">
-                      ഇതുവരെ പുതിയ സന്ദേശങ്ങളൊന്നുമില്ല · No commuter messages yet
-                    </p>
-                    <p className="text-xs text-stone-500 dark:text-zinc-400">
-                      യാത്രക്കാർ ആപ്പിലൂടെ ബസ് വിവരങ്ങൾ അയയ്ക്കുമ്പോൾ ഇവിടെ തത്സമയം കാണാം.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="space-y-3">
-                    {commuterTips.map((tip) => {
-                      const catMeta = TIP_CATEGORY_LABELS[tip.category] ?? TIP_CATEGORY_LABELS.other;
-                      const routeInfo = tip.routeId !== 'general' ? ROUTE_MAP[tip.routeId] : null;
-                      const isNew = tip.status === 'new';
-                      return (
-                        <li
-                          key={tip.id}
-                          className={`rounded-2xl border p-4 space-y-3 ${
-                            isNew
-                              ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/50'
-                              : 'bg-white dark:bg-zinc-900 border-stone-200 dark:border-zinc-800'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="font-bold text-emerald-800 dark:text-emerald-300">
-                                {catMeta.ml} · {catMeta.en}
-                              </span>
-                              <span className="text-stone-300 dark:text-zinc-700" aria-hidden="true">
-                                ·
-                              </span>
-                              <span className="font-medium text-stone-700 dark:text-zinc-300">
-                                {routeInfo
-                                  ? `${routeInfo.nameMl} (${routeInfo.nameEn})`
-                                  : 'പൊതുവായ വിവരം · All Routes'}
-                              </span>
-                            </div>
-
-                            <span
-                              className={`text-[11px] font-semibold ${
-                                isNew
-                                  ? 'text-amber-700 dark:text-amber-400'
-                                  : 'text-stone-500 dark:text-zinc-400'
-                              }`}
-                            >
-                              {isNew ? 'പുതിയത് · New' : 'പരിശോധിച്ചു · Reviewed'} ·{' '}
-                              {formatTimeAgo(tip.timestamp, Date.now())}
-                            </span>
-                          </div>
-
-                          {(tip.busName || tip.suggestedTime) && (
-                            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-stone-800 dark:text-zinc-200">
-                              {tip.busName && <span>ബസ്: {tip.busName}</span>}
-                              {tip.suggestedTime && (
-                                <span className="font-mono-num text-teal-700 dark:text-teal-400">
-                                  സമയം: {tip.suggestedTime}
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          <p className="text-sm text-stone-800 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed">
-                            {tip.message}
-                          </p>
-
-                          {tip.senderName && (
-                            <div className="text-xs text-stone-500 dark:text-zinc-400">
-                              അയച്ചത് · From: <span className="font-medium">{tip.senderName}</span>
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-zinc-800">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (tip.routeId !== 'general' && ROUTE_MAP[tip.routeId]) {
-                                    setNewEndChoice(tip.routeId);
-                                    setNewRoute(tip.routeId);
-                                  }
-                                  if (tip.busName) setNewBusName(tip.busName);
-                                  const parsedTime = parseSuggestedTime24(tip.suggestedTime);
-                                  if (parsedTime) setNewTime24(parsedTime);
-                                  setNewNote(tip.message.slice(0, 80));
-                                  setAdminSection('schedules');
-                                }}
-                                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                              >
-                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>ബസ് ഫോമിലേക്ക് എടുക്കുക · Fill Add Form</span>
-                              </button>
-
-                              {isNew && (
-                                <button
-                                  type="button"
-                                  onClick={() => void onMarkTipReviewed(tip.id)}
-                                  className="min-h-[40px] px-3 py-1.5 rounded-xl bg-stone-100 dark:bg-zinc-800 hover:bg-stone-200 dark:hover:bg-zinc-700 text-stone-800 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>പരിശോധിച്ചു · Mark Reviewed</span>
-                                </button>
-                              )}
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => void onDeleteTip(tip.id)}
-                              aria-label="Delete commuter message"
-                              className="min-h-[40px] min-w-[40px] rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-5">
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -1007,19 +871,22 @@ export function AdminModal({
                     setCloudStatusMsg(null);
                     try {
                       const normalizedRepo = normalizeGithubRepo(githubRepo);
+                      const cleanWhatsapp = whatsappNumber.replace(/\D/g, '').slice(0, 20);
                       await onPublishReleaseConfig({
                         webVersion: webVersion.trim() || CURRENT_WEB_VERSION,
                         kodularVersionCode: Math.max(1, parseInt(kodularVersionCode, 10) || 1),
                         kodularVersionName: kodularVersionName.trim() || '1.0.0',
                         apkDownloadUrl: apkDownloadUrl.trim(),
                         githubRepo: normalizedRepo,
+                        whatsappNumber:
+                          cleanWhatsapp.length === 10 ? `91${cleanWhatsapp}` : cleanWhatsapp,
                         releaseNotesMl: releaseNotesMl.trim(),
                         releaseNotesEn: releaseNotesEn.trim(),
                         isMandatory,
                       });
                       setGithubRepo(normalizedRepo);
                       setCloudStatusMsg(
-                        'GitHub & ആപ്പ് അപ്‌ഡേറ്റ് വിവരങ്ങൾ എല്ലാവരിലേക്കും സേവ് ചെയ്തു · Update Published!'
+                        'GitHub, WhatsApp & ആപ്പ് അപ്‌ഡേറ്റ് വിവരങ്ങൾ എല്ലാവരിലേക്കും സേവ് ചെയ്തു · Update Published!'
                       );
                     } catch (err) {
                       setCloudStatusMsg(

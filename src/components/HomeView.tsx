@@ -522,8 +522,8 @@ export function HomeView({
         </section>
       )}
 
-      {/* Share Bus Info / Timing Tips with Admin */}
-      <section aria-label="Share bus information with admin">
+      {/* Share Bus Info / Timing Updates via WhatsApp */}
+      <section aria-label="Share bus information via WhatsApp">
         <div className="rounded-3xl bg-white/95 dark:bg-[#131C16] border border-[#E6DDD0] dark:border-[#233228] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_2px_10px_-4px_rgba(68,52,32,0.08)]">
           <div className="flex items-start gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
@@ -531,10 +531,10 @@ export function HomeView({
             </span>
             <div className="min-w-0 space-y-0.5">
               <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-zinc-100">
-                ബസ് വിവരങ്ങൾ അഡ്മിനെ അറിയിക്കുക · Share Bus Info
+                ബസ് വിവരങ്ങൾ WhatsApp വഴി അയയ്ക്കുക · Share Bus Info on WhatsApp
               </h2>
               <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400">
-                ഇന്ന് റൂട്ടിലുള്ള പുതിയ ബസ് സമയമോ സമയമാറ്റങ്ങളോ അഡ്മിന് നേരിട്ട് അയയ്ക്കാം.
+                ഇന്ന് റൂട്ടിലുള്ള പുതിയ ബസ് സമയമോ സമയമാറ്റങ്ങളോ WhatsApp വഴി നേരിട്ട് പങ്കിടാം.
               </p>
             </div>
           </div>
@@ -545,7 +545,7 @@ export function HomeView({
             className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
             <MessageSquarePlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>വിവരം അയയ്ക്കുക · Send Info</span>
+            <span>WhatsApp വഴി അയയ്ക്കുക · WhatsApp</span>
           </button>
         </div>
       </section>

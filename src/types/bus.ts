@@ -105,6 +105,7 @@ export interface AppReleaseConfig {
   kodularVersionName: string;
   apkDownloadUrl: string;
   githubRepo?: string;
+  whatsappNumber?: string;
   releaseNotesMl: string;
   releaseNotesEn: string;
   isMandatory: boolean;

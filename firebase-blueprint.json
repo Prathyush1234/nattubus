@@ -57,6 +57,12 @@
           "pattern": "^$|^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$",
           "description": "Optional public GitHub repository (owner/repo) checked automatically for release and version updates."
         },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]*$",
+          "description": "Optional WhatsApp phone number (digits with country code, no +) for commuter bus info submissions."
+        },
         "releaseNotesMl": {
           "type": "string",
           "maxLength": 300,

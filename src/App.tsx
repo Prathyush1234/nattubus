@@ -8,19 +8,20 @@ import { LiveMapView } from './components/LiveMapView';
 import { RoutesView } from './components/RoutesView';
 import { ShareTipModal } from './components/ShareTipModal';
 import { UpdatePromptBanner } from './components/UpdatePromptBanner';
-import { ADMIN_EMAIL, CURRENT_WEB_VERSION, DEFAULT_GITHUB_REPO } from './constants/version';
+import {
+  ADMIN_EMAIL,
+  CURRENT_WEB_VERSION,
+  DEFAULT_GITHUB_REPO,
+  DEFAULT_WHATSAPP_NUMBER,
+} from './constants/version';
 import { HUB_COORDS, INITIAL_BUS_SCHEDULES, ROUTE_MAP } from './data/busSchedules';
 import {
   addReportToCloud,
   auth,
-  deleteCommuterTip,
-  markCommuterTipReviewed,
   publishReleaseConfigToCloud,
   publishSchedulesToCloud,
   signInAdminWithGoogle,
   signOutAdmin,
-  submitCommuterTipToCloud,
-  subscribeCommuterTips,
   subscribeLiveRides,
   subscribeReleaseConfig,
   subscribeReports,
@@ -33,7 +34,6 @@ import {
   BusScheduleItem,
   BusStatusType,
   CloudLiveRide,
-  CommuterTip,
   CrowdsourcedReport,
   GithubUpdateInfo,
   RouteId,
@@ -63,6 +63,7 @@ const STORAGE_KEYS = {
   LOCATION: 'nattubus_location_v1',
   DISMISSED_APK: 'nattubus_dismissed_apk_v1',
   DISMISSED_WEB: 'nattubus_dismissed_web_v1',
+  WHATSAPP: 'nattubus_whatsapp_v1',
 };
 
 function loadInitialSchedules(): BusScheduleItem[] {
@@ -166,7 +167,13 @@ export default function App() {
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isShareTipOpen, setIsShareTipOpen] = useState(false);
   const [adminUser, setAdminUser] = useState<User | null>(null);
-  const [commuterTips, setCommuterTips] = useState<CommuterTip[]>([]);
+  const [localWhatsappNumber, setLocalWhatsappNumber] = useState<string>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.WHATSAPP) ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [scheduleVersion, setScheduleVersion] = useState<number>(1);
   const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig | null>(null);
   const [githubUpdate, setGithubUpdate] = useState<GithubUpdateInfo | null>(null);
@@ -361,19 +368,6 @@ export default function App() {
   const isAuthorizedAdmin = Boolean(
     adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
-
-  // Admin-only real-time subscription for commuter bus tips/messages
-  useEffect(() => {
-    if (!isAuthorizedAdmin) {
-      setCommuterTips([]);
-      return;
-    }
-    const unsubTips = subscribeCommuterTips(
-      (tips) => setCommuterTips(tips),
-      (err) => console.warn('Commuter tips subscription note:', err)
-    );
-    return () => unsubTips();
-  }, [isAuthorizedAdmin]);
 
   // Expose Kodular WebViewer JS bridge and poll /version.json on focus for newly deployed web updates
   useEffect(() => {
@@ -979,40 +973,57 @@ export default function App() {
     async (config: AppReleaseConfig) => {
       await publishReleaseConfigToCloud(config);
       setReleaseConfig(config);
+      if (config.whatsappNumber !== undefined) {
+        setLocalWhatsappNumber(config.whatsappNumber);
+        try {
+          localStorage.setItem(STORAGE_KEYS.WHATSAPP, config.whatsappNumber);
+        } catch {
+          // Ignore storage error
+        }
+      }
       showToast('പുതിയ അപ്‌ഡേറ്റ് എല്ലാവരിലേക്കും അയച്ചു · Update Published');
     },
     [showToast]
   );
 
-  const handleSubmitCommuterTip = useCallback(
-    async (tipData: Omit<CommuterTip, 'id' | 'status' | 'timestamp'>) => {
-      const tip: CommuterTip = {
-        ...tipData,
-        id: `tip-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        status: 'new',
-        timestamp: Date.now(),
-      };
-      await submitCommuterTipToCloud(tip);
-      showToast('വിവരങ്ങൾ അഡ്മിന് അയച്ചു · Info sent to Admin');
+  const handleSaveWhatsappNumber = useCallback(
+    async (rawNumber: string) => {
+      const digits = rawNumber.replace(/\D/g, '').slice(0, 20);
+      const normalized = digits.length === 10 ? `91${digits}` : digits;
+
+      setLocalWhatsappNumber(normalized);
+      try {
+        localStorage.setItem(STORAGE_KEYS.WHATSAPP, normalized);
+      } catch {
+        // Ignore storage error
+      }
+
+      if (isAuthorizedAdmin) {
+        const nextConfig: AppReleaseConfig = {
+          webVersion: releaseConfig?.webVersion ?? CURRENT_WEB_VERSION,
+          kodularVersionCode: releaseConfig?.kodularVersionCode ?? 1,
+          kodularVersionName: releaseConfig?.kodularVersionName ?? '1.0.0',
+          apkDownloadUrl: releaseConfig?.apkDownloadUrl ?? '',
+          githubRepo: releaseConfig?.githubRepo ?? DEFAULT_GITHUB_REPO,
+          whatsappNumber: normalized,
+          releaseNotesMl:
+            releaseConfig?.releaseNotesMl ?? 'പുതിയ ബസ് സമയങ്ങളും വേഗതയുള്ള മാപ്പും',
+          releaseNotesEn:
+            releaseConfig?.releaseNotesEn ?? 'Updated bus timings and performance improvements',
+          isMandatory: releaseConfig?.isMandatory ?? false,
+        };
+        await publishReleaseConfigToCloud(nextConfig);
+        setReleaseConfig(nextConfig);
+        showToast('WhatsApp നമ്പർ എല്ലാവരിലേക്കും സേവ് ചെയ്തു · Saved');
+      } else {
+        showToast('WhatsApp നമ്പർ സേവ് ചെയ്തു · Saved locally');
+      }
     },
-    [showToast]
+    [isAuthorizedAdmin, releaseConfig, showToast]
   );
 
-  const handleMarkTipReviewed = useCallback(
-    async (tipId: string) => {
-      await markCommuterTipReviewed(tipId);
-      showToast('പരിശോധിച്ചതായി രേഖപ്പെടുത്തി · Marked as reviewed');
-    },
-    [showToast]
-  );
-
-  const handleDeleteTip = useCallback(
-    async (tipId: string) => {
-      await deleteCommuterTip(tipId);
-      showToast('സന്ദേശം നീക്കം ചെയ്തു · Message deleted');
-    },
-    [showToast]
-  );
+  const activeWhatsappNumber =
+    releaseConfig?.whatsappNumber || localWhatsappNumber || DEFAULT_WHATSAPP_NUMBER;
 
   const handleTapHint = useCallback(
     (remaining: number | null) => {
@@ -1218,16 +1229,15 @@ export default function App() {
         onSyncAllSchedulesToCloud={handleSyncAllSchedulesToCloud}
         releaseConfig={releaseConfig}
         onPublishReleaseConfig={handlePublishReleaseConfig}
-        commuterTips={commuterTips}
-        onMarkTipReviewed={handleMarkTipReviewed}
-        onDeleteTip={handleDeleteTip}
+        whatsappNumber={activeWhatsappNumber}
+        onSaveWhatsappNumber={handleSaveWhatsappNumber}
       />
 
       <ShareTipModal
         isOpen={isShareTipOpen}
         onClose={() => setIsShareTipOpen(false)}
         defaultRouteId={activeTab === 'routes' ? selectedRoute : undefined}
-        onSubmitTip={handleSubmitCommuterTip}
+        whatsappNumber={activeWhatsappNumber}
       />
     </div>
   );
