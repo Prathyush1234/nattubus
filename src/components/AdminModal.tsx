@@ -254,7 +254,37 @@ export function AdminModal({
             </button>
           </form>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <>
+            {/* Pinned Section Switcher: Bus Timings vs App/Kodular Updates */}
+            <div className="px-4 sm:px-6 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950/60 shrink-0">
+              <div className="flex items-center gap-2 p-1 rounded-2xl bg-stone-200/70 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setAdminSection('schedules')}
+                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                    adminSection === 'schedules'
+                      ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  ബസ് സമയം · Bus Timings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminSection('updates')}
+                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    adminSection === 'updates'
+                      ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Smartphone className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">ആപ്പ് അപ്‌ഡേറ്റ് · App Updates</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
             {/* Cloud Sync & Google Admin Auth Status */}
             <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3.5 space-y-2.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -342,33 +372,6 @@ export function AdminModal({
                   {cloudStatusMsg}
                 </p>
               )}
-            </div>
-
-            {/* Section Switcher: Bus Timings vs App/Kodular Updates */}
-            <div className="flex items-center gap-2 p-1 rounded-2xl bg-stone-100 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800">
-              <button
-                type="button"
-                onClick={() => setAdminSection('schedules')}
-                className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
-                  adminSection === 'schedules'
-                    ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
-                    : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                ബസ് സമയം · Bus Timings
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminSection('updates')}
-                className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                  adminSection === 'updates'
-                    ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
-                    : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                <Smartphone className="w-4 h-4" aria-hidden="true" />
-                <span>ആപ്പ് / കോഡുലാർ അപ്‌ഡേറ്റ് · App Updates</span>
-              </button>
             </div>
 
             {adminSection === 'schedules' ? (
@@ -787,7 +790,8 @@ export function AdminModal({
                 </div>
               </div>
             )}
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>
