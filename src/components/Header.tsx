@@ -138,8 +138,8 @@ export function Header({
   ];
 
   return (
-    <header className="sticky top-0 z-30 h-14 bg-[#FAF6EE]/90 dark:bg-[#0B110D]/90 backdrop-blur-xl border-b border-[#E5DBC8] dark:border-[#1E2B22]">
-      <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+    <header className="sticky top-0 z-30 h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-[#FAF6EE]/95 dark:bg-[#080908]/95 backdrop-blur-xl border-b border-[#E5DBC8] dark:border-[#1B1E1C]">
+      <div className="max-w-6xl mx-auto h-14 px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
         {/* Zone 1: Brand Wordmark with Animated Bus & Stylish Bilingual Display Font */}
         <button
           type="button"
@@ -196,7 +196,7 @@ export function Header({
             type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className="min-h-[44px] min-w-[44px] px-3 rounded-2xl border border-[#E5DBC8] dark:border-[#233228] bg-white/95 dark:bg-[#131C16] text-stone-700 dark:text-stone-200 hover:bg-[#F5EFE4] dark:hover:bg-[#1B271F] flex items-center justify-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 shadow-xs"
+            className="min-h-[44px] min-w-[44px] px-3 rounded-2xl border border-[#E5DBC8] dark:border-[#242825] bg-white/95 dark:bg-[#111312] text-stone-700 dark:text-stone-200 hover:bg-[#F5EFE4] dark:hover:bg-[#191C1A] flex items-center justify-center gap-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 shadow-xs"
           >
             {isDark ? (
               <>

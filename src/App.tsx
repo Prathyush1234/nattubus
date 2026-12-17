@@ -144,9 +144,17 @@ export default function App() {
     }, 2800);
   }, []);
 
-  // Sync theme to <html>
+  // Sync theme, color-scheme, and mobile status/nav theme-color to <html>
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', isDark);
+    const root = document.documentElement;
+    root.classList.toggle('dark', isDark);
+    root.style.colorScheme = isDark ? 'dark' : 'light';
+
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', isDark ? '#070807' : '#FAF6EE');
+    }
+
     try {
       localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
     } catch {
@@ -544,7 +552,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-[#FAF6EE] dark:bg-[#0B110D] text-[#1C1914] dark:text-[#F2EFE9]">
+    <div className="relative min-h-screen flex flex-col bg-[#FAF6EE] dark:bg-[#070807] text-[#1C1914] dark:text-[#F2EFE9]">
       {/* Subtle golden-hour palm-coast ambient wash matching the hero wallpaper */}
       <div
         className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-gradient-to-b from-amber-500/[0.09] via-emerald-800/[0.04] to-transparent dark:from-amber-500/[0.08] dark:via-emerald-700/[0.05] dark:to-transparent z-0"
@@ -614,7 +622,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="relative z-10 hidden md:block border-t border-[#E5DBC8] dark:border-[#1E2B22] py-5 px-6 text-xs text-stone-600 dark:text-zinc-400">
+      <footer className="relative z-10 hidden md:block bg-[#FAF6EE] dark:bg-[#080908] border-t border-[#E5DBC8] dark:border-[#1B1E1C] py-5 px-6 text-xs text-stone-600 dark:text-zinc-400">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
           <span>നാട്ടുബസ് · വള്ളിക്കുന്ന് പഞ്ചായത്ത് ബസ് സമയം</span>
           <span>10 Routes · {schedules.length} Scheduled Trips</span>

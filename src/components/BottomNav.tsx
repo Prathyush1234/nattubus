@@ -22,9 +22,9 @@ export function BottomNav({ activeTab, onSelectTab, isSharingRide }: BottomNavPr
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-[#FAF6EE]/95 dark:bg-[#131C16]/95 backdrop-blur-xl border-t border-[#E5DBC8] dark:border-[#233228] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgba(68,52,32,0.1)] dark:shadow-[0_-4px_20px_-6px_rgba(0,0,0,0.45)]"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] bg-[#FAF6EE]/95 dark:bg-[#080908]/95 backdrop-blur-xl border-t border-[#E5DBC8] dark:border-[#1B1E1C] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_-6px_rgba(68,52,32,0.1)] dark:shadow-[0_-4px_24px_-6px_rgba(0,0,0,0.65)]"
     >
-      <div className="grid grid-cols-3 h-full max-w-lg mx-auto">
+      <div className="grid grid-cols-3 h-16 max-w-lg mx-auto">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -55,7 +55,7 @@ export function BottomNav({ activeTab, onSelectTab, isSharingRide }: BottomNavPr
                 />
                 {tab.id === 'map' && isSharingRide && (
                   <span
-                    className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[#FAF6EE] dark:ring-[#131C16]"
+                    className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-[#FAF6EE] dark:ring-[#080908]"
                     aria-label="Live ride sharing active"
                   />
                 )}
