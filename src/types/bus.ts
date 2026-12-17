@@ -1,0 +1,96 @@
+export type TabId = 'home' | 'routes' | 'map';
+
+export type RouteId =
+  | 'kottakkadavu'
+  | 'chemmad'
+  | 'university'
+  | 'feroke_mookkathukadavu'
+  | 'athani'
+  | 'kondotty_pallikkal'
+  | 'feroke_ramanattukara'
+  | 'kozhikode'
+  | 'parappanangadi'
+  | 'kadalundi';
+
+export interface LatLngTuple {
+  lat: number;
+  lng: number;
+  labelMl?: string;
+  labelEn?: string;
+}
+
+export interface RouteInfo {
+  id: RouteId;
+  nameMl: string;
+  nameEn: string;
+  shortMl: string;
+  directionLabelMl: string;
+  waypoints: LatLngTuple[];
+  avgDurationMin: number;
+}
+
+export interface BusScheduleItem {
+  id: string;
+  routeId: RouteId;
+  busName: string;
+  busNameEn?: string;
+  timeStr: string; // e.g., "6:45 AM"
+  minutesFromMidnight: number;
+  note?: string;
+}
+
+export type BusStatusType = 'on_time' | 'late_5' | 'late_10' | 'passed' | 'cancelled';
+
+export interface CrowdsourcedReport {
+  id: string;
+  busId: string;
+  busName: string;
+  routeId: RouteId;
+  status: BusStatusType;
+  timestamp: number; // epoch ms
+  reporterLat?: number;
+  reporterLng?: number;
+  isSimulatedGps?: boolean;
+}
+
+export interface SharedRideState {
+  active: boolean;
+  busId: string | null;
+  lat: number | null;
+  lng: number | null;
+  accuracy: number | null;
+  isSimulated: boolean;
+  startedAt: number | null;
+  lastUpdatedAt: number | null;
+  errorMsg: string | null;
+}
+
+export type LocationMode = 'hub' | 'gps' | 'stop';
+
+export interface LocalStopOption {
+  id: string;
+  labelMl: string;
+  labelEn: string;
+  lat: number;
+  lng: number;
+}
+
+export interface UserLocationState {
+  mode: LocationMode;
+  stopId: string | null;
+  labelMl: string;
+  labelEn: string;
+  lat: number;
+  lng: number;
+  isOutsideArea: boolean;
+  isDetecting: boolean;
+  errorMsg: string | null;
+}
+
+export interface AdjustedBusTiming {
+  adjustedMinutes: number;
+  adjustedTimeStr: string;
+  offsetMinutes: number;
+  matchesRouteStop: boolean;
+  stopLabelMl: string;
+}

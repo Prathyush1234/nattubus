@@ -1,0 +1,157 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
+    --font-display: 'Anek Malayalam', 'Outfit', 'Noto Sans Malayalam', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+}
+
+.font-brand {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly for horizontal route filter rows */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Leaflet map container and dark-mode tile adaptation */
+.leaflet-container {
+  font-family: var(--font-sans) !important;
+  z-index: 10;
+}
+
+.dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+}
+
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background-color: #18181b;
+  color: #f4f4f5;
+  border: 1px solid #27272a;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(24, 24, 27, 0.8) !important;
+  color: #a1a1aa !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #2dd4bf !important;
+}
+
+@keyframes bus-pulse-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes bus-suspension-bounce {
+  0%, 100% {
+    transform: translateY(0px) translateX(0px);
+  }
+  50% {
+    transform: translateY(-1.8px) translateX(0.8px);
+  }
+}
+
+@keyframes bus-wheel-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bus-road-scroll {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes bus-wind-streak {
+  0% {
+    transform: translateX(3px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateX(-2px);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(-6px);
+    opacity: 0.15;
+  }
+}
+
+.bus-marker-ring {
+  animation: bus-pulse-ring 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animated-bus-body {
+  animation: bus-suspension-bounce 0.78s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animated-bus-wheel {
+  animation: bus-wheel-spin 0.7s linear infinite;
+}
+
+.animated-bus-road {
+  animation: bus-road-scroll 0.55s linear infinite;
+}
+
+.animated-bus-wind {
+  animation: bus-wind-streak 0.9s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bus-marker-ring,
+  .animated-bus-body,
+  .animated-bus-wheel,
+  .animated-bus-road,
+  .animated-bus-wind {
+    animation: none;
+  }
+}

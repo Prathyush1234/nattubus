@@ -1,0 +1,6 @@
+{
+  "name": "Nattubus (നാട്ടുബസ്)",
+  "description": "Mobile-first Malayalam and English bilingual local bus timings and crowdsourced live location tracker.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": []
+}
