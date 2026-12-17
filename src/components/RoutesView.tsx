@@ -80,6 +80,8 @@ export function RoutesView({
         return (
           bus.busName.toLowerCase().includes(q) ||
           (bus.busNameEn && bus.busNameEn.toLowerCase().includes(q)) ||
+          (bus.startPlace && bus.startPlace.toLowerCase().includes(q)) ||
+          (bus.endPlace && bus.endPlace.toLowerCase().includes(q)) ||
           route.nameMl.toLowerCase().includes(q) ||
           route.nameEn.toLowerCase().includes(q) ||
           bus.timeStr.toLowerCase().includes(q) ||

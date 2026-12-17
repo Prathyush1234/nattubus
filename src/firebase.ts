@@ -124,6 +124,18 @@ function sanitizeScheduleItem(item: BusScheduleItem): Record<string, string | nu
   if (item.busNameEn && item.busNameEn.trim()) {
     clean.busNameEn = item.busNameEn.trim();
   }
+  if (item.startPlace && item.startPlace.trim()) {
+    clean.startPlace = item.startPlace.trim().slice(0, 80);
+  }
+  if (item.endPlace && item.endPlace.trim()) {
+    clean.endPlace = item.endPlace.trim().slice(0, 80);
+  }
+  if (item.endTimeStr && item.endTimeStr.trim()) {
+    clean.endTimeStr = item.endTimeStr.trim().slice(0, 24);
+  }
+  if (typeof item.endMinutesFromMidnight === 'number' && Number.isFinite(item.endMinutesFromMidnight)) {
+    clean.endMinutesFromMidnight = item.endMinutesFromMidnight;
+  }
   if (item.note && item.note.trim()) {
     clean.note = item.note.trim();
   }
@@ -175,6 +187,20 @@ export async function publishSchedulesToCloud(
   }
 }
 
+function normalizeGithubRepoField(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw
+    .trim()
+    .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+    .replace(/^github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  const parts = trimmed.split('/').filter(Boolean);
+  if (parts.length < 2) return '';
+  const candidate = `${parts[0]}/${parts[1]}`;
+  return /^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(candidate) ? candidate.slice(0, 120) : '';
+}
+
 export function subscribeReleaseConfig(
   onUpdate: (config: AppReleaseConfig) => void,
   onError?: (err: unknown) => void
@@ -192,6 +218,7 @@ export function subscribeReleaseConfig(
         kodularVersionCode: Number(data.kodularVersionCode ?? 1),
         kodularVersionName: String(data.kodularVersionName ?? '1.0.0'),
         apkDownloadUrl: String(data.apkDownloadUrl ?? ''),
+        githubRepo: typeof data.githubRepo === 'string' ? data.githubRepo : '',
         releaseNotesMl: String(data.releaseNotesMl ?? ''),
         releaseNotesEn: String(data.releaseNotesEn ?? ''),
         isMandatory: Boolean(data.isMandatory),
@@ -222,6 +249,7 @@ export async function publishReleaseConfigToCloud(
       kodularVersionCode: Math.max(1, Math.floor(config.kodularVersionCode)),
       kodularVersionName: config.kodularVersionName.trim().slice(0, 32),
       apkDownloadUrl: config.apkDownloadUrl.trim().slice(0, 500),
+      githubRepo: normalizeGithubRepoField(config.githubRepo),
       releaseNotesMl: config.releaseNotesMl.trim().slice(0, 300),
       releaseNotesEn: config.releaseNotesEn.trim().slice(0, 300),
       isMandatory: Boolean(config.isMandatory),

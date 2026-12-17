@@ -8,7 +8,7 @@ import { LiveMapView } from './components/LiveMapView';
 import { RoutesView } from './components/RoutesView';
 import { ShareTipModal } from './components/ShareTipModal';
 import { UpdatePromptBanner } from './components/UpdatePromptBanner';
-import { ADMIN_EMAIL, CURRENT_WEB_VERSION } from './constants/version';
+import { ADMIN_EMAIL, CURRENT_WEB_VERSION, DEFAULT_GITHUB_REPO } from './constants/version';
 import { HUB_COORDS, INITIAL_BUS_SCHEDULES, ROUTE_MAP } from './data/busSchedules';
 import {
   addReportToCloud,
@@ -35,11 +35,13 @@ import {
   CloudLiveRide,
   CommuterTip,
   CrowdsourcedReport,
+  GithubUpdateInfo,
   RouteId,
   SharedRideState,
   TabId,
   UserLocationState,
 } from './types/bus';
+import { fetchLatestGithubUpdate, normalizeGithubRepo } from './utils/githubUpdates';
 import {
   compareSemver,
   detectKodularEnvironment,
@@ -60,6 +62,7 @@ const STORAGE_KEYS = {
   THEME: 'nattubus_theme_v1',
   LOCATION: 'nattubus_location_v1',
   DISMISSED_APK: 'nattubus_dismissed_apk_v1',
+  DISMISSED_WEB: 'nattubus_dismissed_web_v1',
 };
 
 function loadInitialSchedules(): BusScheduleItem[] {
@@ -166,9 +169,16 @@ export default function App() {
   const [commuterTips, setCommuterTips] = useState<CommuterTip[]>([]);
   const [scheduleVersion, setScheduleVersion] = useState<number>(1);
   const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig | null>(null);
+  const [githubUpdate, setGithubUpdate] = useState<GithubUpdateInfo | null>(null);
   const [cloudLiveRides, setCloudLiveRides] = useState<CloudLiveRide[]>([]);
   const [serverWebVersion, setServerWebVersion] = useState<string>(CURRENT_WEB_VERSION);
-  const [dismissedWebVersion, setDismissedWebVersion] = useState<string | null>(null);
+  const [dismissedWebVersion, setDismissedWebVersion] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(STORAGE_KEYS.DISMISSED_WEB);
+    } catch {
+      return null;
+    }
+  });
   const [dismissedKodularCode, setDismissedKodularCode] = useState<number | null>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.DISMISSED_APK);
@@ -410,6 +420,44 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  const activeGithubRepo = normalizeGithubRepo(releaseConfig?.githubRepo || DEFAULT_GITHUB_REPO);
+
+  // Automatically check Admin's GitHub repo releases and public/version.json for new updates
+  useEffect(() => {
+    if (!activeGithubRepo) {
+      setGithubUpdate(null);
+      return;
+    }
+
+    let cancelled = false;
+    const pollGithub = async () => {
+      const info = await fetchLatestGithubUpdate(activeGithubRepo);
+      if (!cancelled) {
+        setGithubUpdate(info);
+      }
+    };
+
+    void pollGithub();
+    const timerId = window.setInterval(() => {
+      void pollGithub();
+    }, 5 * 60 * 1000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pollGithub();
+      }
+    };
+    window.addEventListener('focus', pollGithub);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timerId);
+      window.removeEventListener('focus', pollGithub);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [activeGithubRepo]);
 
   const stopRideTracking = useCallback(() => {
     if (geoWatchIdRef.current !== null && 'geolocation' in navigator) {
@@ -975,21 +1023,42 @@ export default function App() {
     [showToast]
   );
 
-  // Determine whether a Web update or Kodular APK update should be displayed
+  // Determine whether a Web/GitHub update or Kodular APK update should be displayed
   const cloudWebVer = releaseConfig?.webVersion ?? CURRENT_WEB_VERSION;
-  const newestWebVersion =
-    compareSemver(cloudWebVer, serverWebVersion) >= 0 ? cloudWebVer : serverWebVersion;
+  const githubWebVer = githubUpdate?.latestVersion ?? CURRENT_WEB_VERSION;
+  const newestWebVersion = [cloudWebVer, serverWebVersion, githubWebVer].reduce((best, ver) =>
+    compareSemver(ver, best) > 0 ? ver : best
+  , CURRENT_WEB_VERSION);
+
   const hasWebUpdate =
     compareSemver(newestWebVersion, CURRENT_WEB_VERSION) > 0 &&
     dismissedWebVersion !== newestWebVersion;
 
+  const isGithubVersionNewer = Boolean(
+    githubUpdate && compareSemver(githubUpdate.latestVersion, CURRENT_WEB_VERSION) > 0
+  );
+
+  const effectiveApkUrl =
+    (releaseConfig?.apkDownloadUrl?.startsWith('https://')
+      ? releaseConfig.apkDownloadUrl
+      : null) ??
+    githubUpdate?.apkDownloadUrl ??
+    '';
+
+  const effectiveKodularTargetCode = Math.max(
+    releaseConfig?.kodularVersionCode ?? 1,
+    githubUpdate?.kodularVersionCode ?? 1
+  );
+
+  const hasGithubApkRelease = Boolean(githubUpdate?.apkDownloadUrl && isGithubVersionNewer);
+
   const hasKodularUpdate = Boolean(
-    releaseConfig &&
-      releaseConfig.apkDownloadUrl.startsWith('https://') &&
-      (kodularEnv.installedVersionCode !== null
-        ? releaseConfig.kodularVersionCode > kodularEnv.installedVersionCode
-        : releaseConfig.kodularVersionCode > 1) &&
-      (releaseConfig.isMandatory || dismissedKodularCode !== releaseConfig.kodularVersionCode)
+    effectiveApkUrl &&
+      (hasGithubApkRelease ||
+        (kodularEnv.installedVersionCode !== null
+          ? effectiveKodularTargetCode > kodularEnv.installedVersionCode
+          : effectiveKodularTargetCode > 1)) &&
+      (releaseConfig?.isMandatory || dismissedKodularCode !== effectiveKodularTargetCode)
   );
 
   return (
@@ -1018,15 +1087,22 @@ export default function App() {
           latestWebVersion={newestWebVersion}
           hasKodularUpdate={hasKodularUpdate}
           releaseConfig={releaseConfig}
+          githubUpdate={isGithubVersionNewer ? githubUpdate : null}
           kodularEnv={kodularEnv}
-          onDismissWeb={() => setDismissedWebVersion(newestWebVersion)}
+          onDismissWeb={() => {
+            setDismissedWebVersion(newestWebVersion);
+            try {
+              localStorage.setItem(STORAGE_KEYS.DISMISSED_WEB, newestWebVersion);
+            } catch {
+              // Ignore
+            }
+          }}
           onDismissKodular={() => {
-            if (!releaseConfig) return;
-            setDismissedKodularCode(releaseConfig.kodularVersionCode);
+            setDismissedKodularCode(effectiveKodularTargetCode);
             try {
               localStorage.setItem(
                 STORAGE_KEYS.DISMISSED_APK,
-                String(releaseConfig.kodularVersionCode)
+                String(effectiveKodularTargetCode)
               );
             } catch {
               // Ignore

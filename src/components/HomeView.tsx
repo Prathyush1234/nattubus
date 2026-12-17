@@ -371,20 +371,27 @@ export function HomeView({
                         <span className="font-mono-num text-xl sm:text-2xl font-semibold text-amber-300">
                           {adjusted.adjustedTimeStr}
                         </span>
+                        {bus.endTimeStr && (
+                          <span className="font-mono-num text-xs sm:text-sm font-medium text-emerald-100/90">
+                            → എത്തുന്നത് {bus.endTimeStr}
+                          </span>
+                        )}
                       </div>
 
                       {/* Route Corridor Visual Line */}
                       <div className="flex items-center gap-2.5 text-sm text-stone-100">
                         <span className="inline-flex items-center gap-1 font-medium text-emerald-100 shrink-0">
                           <MapPin className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-                          {adjusted.offsetMinutes > 0 ? adjusted.stopLabelMl : 'പ്രധാന സ്റ്റോപ്പ്'}
+                          {adjusted.offsetMinutes > 0
+                            ? adjusted.stopLabelMl
+                            : bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'}
                         </span>
                         <span
                           className="h-px flex-1 max-w-[100px] bg-amber-300/45"
                           aria-hidden="true"
                         />
                         <span className="font-bold text-white truncate">
-                          {route.nameMl} · {route.nameEn}
+                          {bus.endPlace ? bus.endPlace : `${route.nameMl} · ${route.nameEn}`}
                         </span>
                       </div>
 
@@ -392,7 +399,8 @@ export function HomeView({
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-100/90">
                           {adjusted.offsetMinutes > 0 && (
                             <span>
-                              പ്രധാന സ്റ്റോപ്പ്: {bus.timeStr} (+{adjusted.offsetMinutes} മിനിറ്റ്)
+                              {bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'}: {bus.timeStr} (+
+                              {adjusted.offsetMinutes} മിനിറ്റ്)
                             </span>
                           )}
                           {bus.note && <span className="text-amber-300 font-medium">{bus.note}</span>}

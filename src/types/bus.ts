@@ -36,6 +36,10 @@ export interface BusScheduleItem {
   busNameEn?: string;
   timeStr: string; // e.g., "6:45 AM"
   minutesFromMidnight: number;
+  startPlace?: string;
+  endPlace?: string;
+  endTimeStr?: string;
+  endMinutesFromMidnight?: number;
   note?: string;
 }
 
@@ -100,10 +104,23 @@ export interface AppReleaseConfig {
   kodularVersionCode: number;
   kodularVersionName: string;
   apkDownloadUrl: string;
+  githubRepo?: string;
   releaseNotesMl: string;
   releaseNotesEn: string;
   isMandatory: boolean;
   updatedAtMs?: number;
+}
+
+export interface GithubUpdateInfo {
+  repo: string;
+  latestVersion: string;
+  releaseTitle: string;
+  releaseNotes: string;
+  apkDownloadUrl: string | null;
+  kodularVersionCode: number | null;
+  releaseHtmlUrl: string;
+  publishedAt: string | null;
+  source: 'release' | 'version_json';
 }
 
 export interface CloudLiveRide {

@@ -3,12 +3,14 @@ import {
   Check,
   CheckCircle2,
   Cloud,
+  GitBranch,
   Lock,
   LogIn,
   LogOut,
   MessageSquare,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Send,
   Smartphone,
@@ -16,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ADMIN_EMAIL, CURRENT_WEB_VERSION } from '../constants/version';
+import { ADMIN_EMAIL, CURRENT_WEB_VERSION, DEFAULT_GITHUB_REPO } from '../constants/version';
 import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
   AppReleaseConfig,
@@ -25,6 +27,7 @@ import {
   CommuterTipCategory,
   RouteId,
 } from '../types/bus';
+import { fetchLatestGithubUpdate, normalizeGithubRepo } from '../utils/githubUpdates';
 import { formatTime12hFrom24h, formatTime12hTo24h, formatTimeAgo } from '../utils/time';
 
 interface AdminModalProps {
@@ -69,6 +72,22 @@ function parseSuggestedTime24(raw: string): string | null {
   return null;
 }
 
+const START_PLACE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'കോട്ടക്കടവ്', label: 'കോട്ടക്കടവ് (Kottakkadavu)' },
+  { value: 'പ്രധാന സ്റ്റോപ്പ് (വള്ളിക്കുന്ന്)', label: 'പ്രധാന സ്റ്റോപ്പ് (വള്ളിക്കുന്ന് / അരിയല്ലൂർ)' },
+  { value: 'അരിയല്ലൂർ', label: 'അരിയല്ലൂർ (Ariyallur)' },
+  { value: 'ചെമ്മാട്', label: 'ചെമ്മാട് (Chemmad)' },
+  { value: 'യൂണിവേഴ്സിറ്റി', label: 'യൂണിവേഴ്സിറ്റി (University)' },
+  { value: 'ഫറോക്ക്', label: 'ഫറോക്ക് (Feroke)' },
+  { value: 'അത്താണി', label: 'അത്താണി (Athani)' },
+  { value: 'കൊണ്ടോട്ടി', label: 'കൊണ്ടോട്ടി (Kondotty)' },
+  { value: 'കോഴിക്കോട്', label: 'കോഴിക്കോട് (Kozhikode)' },
+  { value: 'പരപ്പനങ്ങാടി', label: 'പരപ്പനങ്ങാടി (Parappanangadi)' },
+  { value: 'കടലുണ്ടി', label: 'കടലുണ്ടി (Kadalundi)' },
+  { value: 'രാമനാട്ടുകര', label: 'രാമനാട്ടുകര (Ramanattukara)' },
+  { value: 'മൂക്കത്തുകടവ്', label: 'മൂക്കത്തുകടവ് (Mookkathukadavu)' },
+];
+
 export function AdminModal({
   isOpen,
   onClose,
@@ -94,10 +113,15 @@ export function AdminModal({
   const [isBusyCloud, setIsBusyCloud] = useState(false);
   const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
 
-  // Add form state
-  const [newRoute, setNewRoute] = useState<RouteId>('kottakkadavu');
-  const [newBusName, setNewBusName] = useState('');
+  // Add form state: Start Place + Start Time, Bus Name, End Place (Route) + End Time
+  const [newStartPlaceChoice, setNewStartPlaceChoice] = useState<string>('കോട്ടക്കടവ്');
+  const [newCustomStartPlace, setNewCustomStartPlace] = useState('');
   const [newTime24, setNewTime24] = useState('08:30');
+  const [newBusName, setNewBusName] = useState('');
+  const [newEndChoice, setNewEndChoice] = useState<RouteId | '__custom__'>('kozhikode');
+  const [newRoute, setNewRoute] = useState<RouteId>('kozhikode');
+  const [newCustomEndPlace, setNewCustomEndPlace] = useState('');
+  const [newEndTime24, setNewEndTime24] = useState('');
   const [newNote, setNewNote] = useState('');
 
   // List filter state
@@ -107,8 +131,11 @@ export function AdminModal({
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editRoute, setEditRoute] = useState<RouteId>('kottakkadavu');
+  const [editStartPlace, setEditStartPlace] = useState('');
+  const [editEndPlace, setEditEndPlace] = useState('');
   const [editBusName, setEditBusName] = useState('');
   const [editTime24, setEditTime24] = useState('08:00');
+  const [editEndTime24, setEditEndTime24] = useState('');
   const [editNote, setEditNote] = useState('');
 
   const [confirmReset, setConfirmReset] = useState(false);
@@ -122,6 +149,10 @@ export function AdminModal({
     releaseConfig?.kodularVersionName ?? '1.0.0'
   );
   const [apkDownloadUrl, setApkDownloadUrl] = useState(releaseConfig?.apkDownloadUrl ?? '');
+  const [githubRepo, setGithubRepo] = useState(
+    releaseConfig?.githubRepo ?? DEFAULT_GITHUB_REPO
+  );
+  const [isCheckingGithub, setIsCheckingGithub] = useState(false);
   const [releaseNotesMl, setReleaseNotesMl] = useState(
     releaseConfig?.releaseNotesMl ?? 'പുതിയ ബസ് സമയങ്ങളും വേഗതയുള്ള മാപ്പും'
   );
@@ -136,6 +167,9 @@ export function AdminModal({
     setKodularVersionCode(String(releaseConfig.kodularVersionCode));
     setKodularVersionName(releaseConfig.kodularVersionName);
     setApkDownloadUrl(releaseConfig.apkDownloadUrl);
+    if (releaseConfig.githubRepo !== undefined) {
+      setGithubRepo(releaseConfig.githubRepo || DEFAULT_GITHUB_REPO);
+    }
     setReleaseNotesMl(releaseConfig.releaseNotesMl);
     setReleaseNotesEn(releaseConfig.releaseNotesEn);
     setIsMandatory(releaseConfig.isMandatory);
@@ -182,24 +216,47 @@ export function AdminModal({
     e.preventDefault();
     const trimmedName = newBusName.trim();
     if (!trimmedName || !newTime24) return;
+    const resolvedStartPlace =
+      newStartPlaceChoice === '__custom__'
+        ? newCustomStartPlace.trim()
+        : newStartPlaceChoice.trim();
+    const resolvedRouteId: RouteId =
+      newEndChoice === '__custom__' ? newRoute : newEndChoice;
+    const resolvedEndPlace =
+      newEndChoice === '__custom__'
+        ? newCustomEndPlace.trim() || ROUTE_MAP[resolvedRouteId].nameMl
+        : ROUTE_MAP[resolvedRouteId].nameMl;
+
     const timeStr = formatTime12hFrom24h(newTime24);
+    const endTimeStr = newEndTime24 ? formatTime12hFrom24h(newEndTime24) : undefined;
+
     onAddBus({
-      routeId: newRoute,
+      routeId: resolvedRouteId,
       busName: trimmedName,
       busNameEn: trimmedName,
       timeStr,
       minutesFromMidnight: parseTimeToMinutes(timeStr),
+      startPlace: resolvedStartPlace || undefined,
+      endPlace: resolvedEndPlace || undefined,
+      endTimeStr,
+      endMinutesFromMidnight: endTimeStr ? parseTimeToMinutes(endTimeStr) : undefined,
       note: newNote.trim() ? newNote.trim() : undefined,
     });
     setNewBusName('');
+    setNewCustomStartPlace('');
+    setNewCustomEndPlace('');
+    setNewEndTime24('');
     setNewNote('');
   };
 
   const startEdit = (bus: BusScheduleItem) => {
     setEditingId(bus.id);
     setEditRoute(bus.routeId);
+    setEditStartPlace(bus.startPlace ?? '');
+    setEditEndPlace(bus.endPlace ?? ROUTE_MAP[bus.routeId]?.nameMl ?? '');
     setEditBusName(bus.busName);
     setEditTime24(formatTime12hTo24h(bus.timeStr));
+    setEditEndTime24(bus.endTimeStr ? formatTime12hTo24h(bus.endTimeStr) : '');
     setEditNote(bus.note ?? '');
   };
 
@@ -207,6 +264,7 @@ export function AdminModal({
     const trimmedName = editBusName.trim();
     if (!trimmedName || !editTime24) return;
     const timeStr = formatTime12hFrom24h(editTime24);
+    const endTimeStr = editEndTime24.trim() ? formatTime12hFrom24h(editEndTime24.trim()) : undefined;
     onUpdateBus({
       ...bus,
       routeId: editRoute,
@@ -214,6 +272,10 @@ export function AdminModal({
       busNameEn: bus.busNameEn ?? trimmedName,
       timeStr,
       minutesFromMidnight: parseTimeToMinutes(timeStr),
+      startPlace: editStartPlace.trim() ? editStartPlace.trim() : undefined,
+      endPlace: editEndPlace.trim() ? editEndPlace.trim() : undefined,
+      endTimeStr,
+      endMinutesFromMidnight: endTimeStr ? parseTimeToMinutes(endTimeStr) : undefined,
       note: editNote.trim() ? editNote.trim() : undefined,
     });
     setEditingId(null);
@@ -443,24 +505,52 @@ export function AdminModal({
                 <span>പുതിയ ബസ് ചേർക്കുക · Add Bus Timing</span>
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
-                    റൂട്ട് · Route
-                  </label>
-                  <select
-                    value={newRoute}
-                    onChange={(e) => setNewRoute(e.target.value as RouteId)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
-                  >
-                    {ROUTES.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.nameMl} ({r.nameEn})
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-3">
+                {/* 1. Starting Place & Starting Time */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400">
+                      സ്റ്റാർട്ട് ചെയ്യുന്ന സ്ഥലം · Starting Place
+                    </label>
+                    <select
+                      value={newStartPlaceChoice}
+                      onChange={(e) => setNewStartPlaceChoice(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                    >
+                      {START_PLACE_OPTIONS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">മറ്റൊരു സ്ഥലം ടൈപ്പ് ചെയ്യുക · Custom Place...</option>
+                    </select>
+                    {newStartPlaceChoice === '__custom__' && (
+                      <input
+                        type="text"
+                        required
+                        value={newCustomStartPlace}
+                        onChange={(e) => setNewCustomStartPlace(e.target.value)}
+                        placeholder="ഉദാ: അരിയല്ലൂർ / താനൂർ"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-2">
+                      സ്റ്റാർട്ട് ചെയ്യുന്ന സമയം · Start Time
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={newTime24}
+                      onChange={(e) => setNewTime24(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                    />
+                  </div>
                 </div>
 
+                {/* 2. Bus Name */}
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
                     ബസിന്റെ പേര് · Bus Name
@@ -475,19 +565,70 @@ export function AdminModal({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
-                    സമയം · Scheduled Time
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={newTime24}
-                    onChange={(e) => setNewTime24(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
-                  />
+                {/* 3. Ending Place (Route) & Ending Time */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400">
+                      അവസാനിക്കുന്ന സ്ഥലം (റൂട്ട്) · End Place (Route)
+                    </label>
+                    <select
+                      value={newEndChoice}
+                      onChange={(e) => {
+                        const val = e.target.value as RouteId | '__custom__';
+                        setNewEndChoice(val);
+                        if (val !== '__custom__') {
+                          setNewRoute(val);
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                    >
+                      {ROUTES.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nameMl} ({r.nameEn})
+                        </option>
+                      ))}
+                      <option value="__custom__">മറ്റൊരു സ്ഥലം ടൈപ്പ് ചെയ്യുക · Custom Destination...</option>
+                    </select>
+                    {newEndChoice === '__custom__' && (
+                      <div className="space-y-2">
+                        <input
+                          type="text"
+                          required
+                          value={newCustomEndPlace}
+                          onChange={(e) => setNewCustomEndPlace(e.target.value)}
+                          placeholder="അവസാനിക്കുന്ന സ്ഥലം (ഉദാ: താനൂർ)"
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                        />
+                        <select
+                          value={newRoute}
+                          onChange={(e) => setNewRoute(e.target.value as RouteId)}
+                          aria-label="Select matching map corridor"
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-700 dark:text-zinc-300"
+                        >
+                          {ROUTES.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              മാപ്പ് റൂട്ട് · Corridor: {r.nameMl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-2">
+                      അവസാനിക്കുന്ന സമയം · End Time
+                    </label>
+                    <input
+                      type="time"
+                      value={newEndTime24}
+                      onChange={(e) => setNewEndTime24(e.target.value)}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                    />
+                  </div>
                 </div>
 
+                {/* 4. Optional Note */}
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
                     കുറിപ്പ് (ഓപ്ഷണൽ) · Note (Optional)
@@ -496,7 +637,7 @@ export function AdminModal({
                     type="text"
                     value={newNote}
                     onChange={(e) => setNewNote(e.target.value)}
-                    placeholder="ഉദാ: Board: 11:50 AM"
+                    placeholder="ഉദാ: Board: 11:50 AM / വഴി വിവരങ്ങൾ"
                     className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                   />
                 </div>
@@ -582,14 +723,34 @@ export function AdminModal({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <input
                             type="text"
+                            value={editStartPlace}
+                            onChange={(e) => setEditStartPlace(e.target.value)}
+                            placeholder="സ്റ്റാർട്ട് സ്ഥലം · Start Place"
+                            aria-label="Edit start place"
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                          />
+                          <input
+                            type="time"
+                            value={editTime24}
+                            onChange={(e) => setEditTime24(e.target.value)}
+                            aria-label="Edit start time"
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                          />
+                          <input
+                            type="text"
                             value={editBusName}
                             onChange={(e) => setEditBusName(e.target.value)}
+                            placeholder="ബസിന്റെ പേര് · Bus Name"
                             aria-label="Edit bus name"
                             className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                           />
                           <select
                             value={editRoute}
-                            onChange={(e) => setEditRoute(e.target.value as RouteId)}
+                            onChange={(e) => {
+                              const nextRoute = e.target.value as RouteId;
+                              setEditRoute(nextRoute);
+                              setEditEndPlace(ROUTE_MAP[nextRoute]?.nameMl ?? '');
+                            }}
                             aria-label="Edit route"
                             className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                           >
@@ -600,10 +761,18 @@ export function AdminModal({
                             ))}
                           </select>
                           <input
+                            type="text"
+                            value={editEndPlace}
+                            onChange={(e) => setEditEndPlace(e.target.value)}
+                            placeholder="അവസാനിക്കുന്ന സ്ഥലം · End Place"
+                            aria-label="Edit end place"
+                            className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                          />
+                          <input
                             type="time"
-                            value={editTime24}
-                            onChange={(e) => setEditTime24(e.target.value)}
-                            aria-label="Edit time"
+                            value={editEndTime24}
+                            onChange={(e) => setEditEndTime24(e.target.value)}
+                            aria-label="Edit end time"
                             className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
                           />
                           <input
@@ -612,7 +781,7 @@ export function AdminModal({
                             onChange={(e) => setEditNote(e.target.value)}
                             placeholder="Note (optional)"
                             aria-label="Edit note"
-                            className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                            className="sm:col-span-2 min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                           />
                         </div>
                         <div className="flex items-center gap-2">
@@ -651,10 +820,13 @@ export function AdminModal({
                           </span>
                           <span className="font-mono-num text-sm font-semibold text-teal-700 dark:text-teal-400">
                             {bus.timeStr}
+                            {bus.endTimeStr ? ` – ${bus.endTimeStr}` : ''}
                           </span>
                         </div>
                         <div className="text-xs text-stone-500 dark:text-zinc-400 truncate">
-                          {route?.nameMl}
+                          {bus.startPlace || bus.endPlace
+                            ? `${bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'} → ${bus.endPlace || route?.nameMl}`
+                            : route?.nameMl}
                           {bus.note ? ` · ${bus.note}` : ''}
                         </div>
                       </div>
@@ -784,6 +956,7 @@ export function AdminModal({
                                 type="button"
                                 onClick={() => {
                                   if (tip.routeId !== 'general' && ROUTE_MAP[tip.routeId]) {
+                                    setNewEndChoice(tip.routeId);
                                     setNewRoute(tip.routeId);
                                   }
                                   if (tip.busName) setNewBusName(tip.busName);
@@ -833,17 +1006,20 @@ export function AdminModal({
                     setIsBusyCloud(true);
                     setCloudStatusMsg(null);
                     try {
+                      const normalizedRepo = normalizeGithubRepo(githubRepo);
                       await onPublishReleaseConfig({
                         webVersion: webVersion.trim() || CURRENT_WEB_VERSION,
                         kodularVersionCode: Math.max(1, parseInt(kodularVersionCode, 10) || 1),
                         kodularVersionName: kodularVersionName.trim() || '1.0.0',
                         apkDownloadUrl: apkDownloadUrl.trim(),
+                        githubRepo: normalizedRepo,
                         releaseNotesMl: releaseNotesMl.trim(),
                         releaseNotesEn: releaseNotesEn.trim(),
                         isMandatory,
                       });
+                      setGithubRepo(normalizedRepo);
                       setCloudStatusMsg(
-                        'ആപ്പ് / കോഡുലാർ അപ്‌ഡേറ്റ് എല്ലാവരിലേക്കും അയച്ചു · Update Published!'
+                        'GitHub & ആപ്പ് അപ്‌ഡേറ്റ് വിവരങ്ങൾ എല്ലാവരിലേക്കും സേവ് ചെയ്തു · Update Published!'
                       );
                     } catch (err) {
                       setCloudStatusMsg(
@@ -859,11 +1035,68 @@ export function AdminModal({
                 >
                   <div>
                     <h3 className="text-sm font-bold text-stone-900 dark:text-zinc-100">
-                      പുതിയ വെബ് / കോഡുലാർ അപ്‌ഡേറ്റ് അയയ്ക്കുക · Push App & APK Update
+                      GitHub & ആപ്പ് അപ്‌ഡേറ്റ് ക്രമീകരണം · Auto GitHub & App Updates
                     </h3>
                     <p className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
-                      നിലവിൽ ആപ്പ് ഉപയോഗിക്കുന്ന എല്ലാവർക്കും അപ്‌ഡേറ്റ് അറിയിപ്പ് തത്സമയം ലഭിക്കും.
+                      നിങ്ങളുടെ GitHub Repository ഒരിക്കൽ സേവ് ചെയ്താൽ, ഇനി GitHub-ൽ പുതിയ Release അല്ലെങ്കിൽ അപ്‌ഡേറ്റ് പബ്ലിഷ് ചെയ്യുമ്പോൾ ഉപയോക്താക്കളുടെ ആപ്പിന്റെ മുകളിൽ ഓട്ടോമാറ്റിക് നോട്ടിഫിക്കേഷൻ വരും.
                     </p>
+                  </div>
+
+                  {/* GitHub Auto-Check Repo Input */}
+                  <div className="rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-3.5 space-y-2.5">
+                    <label className="flex items-center gap-1.5 text-xs font-bold text-stone-800 dark:text-zinc-200">
+                      <GitBranch className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                      <span>GitHub Repository (ഉദാ: username/nattubus അല്ലെങ്കിൽ GitHub URL)</span>
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={githubRepo}
+                        onChange={(e) => setGithubRepo(e.target.value)}
+                        placeholder="username/nattubus"
+                        className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        disabled={isCheckingGithub || !normalizeGithubRepo(githubRepo)}
+                        onClick={async () => {
+                          setIsCheckingGithub(true);
+                          setCloudStatusMsg(null);
+                          try {
+                            const info = await fetchLatestGithubUpdate(githubRepo, true);
+                            if (!info) {
+                              setCloudStatusMsg(
+                                'GitHub-ൽ Release അല്ലെങ്കിൽ public/version.json കണ്ടെത്തിയില്ല. Repo പബ്ലിക് ആണെന്ന് ഉറപ്പാക്കുക.'
+                              );
+                              return;
+                            }
+                            setWebVersion(info.latestVersion);
+                            setKodularVersionName(info.latestVersion);
+                            if (info.kodularVersionCode) {
+                              setKodularVersionCode(String(info.kodularVersionCode));
+                            }
+                            if (info.apkDownloadUrl) {
+                              setApkDownloadUrl(info.apkDownloadUrl);
+                            }
+                            if (info.releaseNotes) {
+                              setReleaseNotesMl(info.releaseNotes.slice(0, 300));
+                            }
+                            setCloudStatusMsg(
+                              `GitHub-ൽ v${info.latestVersion} കണ്ടെത്തി! എല്ലാവരിലേക്കും അയയ്ക്കാൻ താഴെ "Publish Update" അമർത്തുക.`
+                            );
+                          } finally {
+                            setIsCheckingGithub(false);
+                          }
+                        }}
+                        className="min-h-[44px] px-3.5 py-2 rounded-xl bg-stone-200 hover:bg-stone-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 disabled:opacity-50 text-stone-800 dark:text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${isCheckingGithub ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>GitHub-ൽ നിന്ന് എടുക്കുക</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

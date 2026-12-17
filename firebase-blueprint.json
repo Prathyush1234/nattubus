@@ -51,6 +51,12 @@
           "maxLength": 500,
           "description": "HTTPS download URL for the updated Kodular APK or Play Store listing."
         },
+        "githubRepo": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^$|^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$",
+          "description": "Optional public GitHub repository (owner/repo) checked automatically for release and version updates."
+        },
         "releaseNotesMl": {
           "type": "string",
           "maxLength": 300,

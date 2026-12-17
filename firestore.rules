@@ -79,6 +79,7 @@ service cloud.firestore {
           'kodularVersionCode',
           'kodularVersionName',
           'apkDownloadUrl',
+          'githubRepo',
           'releaseNotesMl',
           'releaseNotesEn',
           'isMandatory',
@@ -97,6 +98,7 @@ service cloud.firestore {
         && data.apkDownloadUrl is string
         && data.apkDownloadUrl.size() <= 500
         && (data.apkDownloadUrl == '' || data.apkDownloadUrl.matches('^https://.*$'))
+        && (!('githubRepo' in data) || (data.githubRepo is string && data.githubRepo.size() <= 120 && data.githubRepo.matches('^$|^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$')))
         && data.releaseNotesMl is string
         && data.releaseNotesMl.size() <= 300
         && data.releaseNotesEn is string
@@ -222,6 +224,7 @@ service cloud.firestore {
           'kodularVersionCode',
           'kodularVersionName',
           'apkDownloadUrl',
+          'githubRepo',
           'releaseNotesMl',
           'releaseNotesEn',
           'isMandatory',

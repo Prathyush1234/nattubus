@@ -52,26 +52,43 @@ export function BusCard({
 
           {/* Clean Route Micro-line */}
           <div className="flex items-center gap-1.5 text-sm text-stone-600 dark:text-zinc-400">
-            <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
-              {route.nameMl}
-            </span>
-            <ArrowRight
-              className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
-              aria-hidden="true"
-            />
-            <span className="truncate text-xs sm:text-sm">{route.nameEn}</span>
+            {bus.startPlace || bus.endPlace ? (
+              <>
+                <span className="font-medium text-stone-700 dark:text-zinc-300 truncate">
+                  {bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'}
+                </span>
+                <ArrowRight
+                  className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                  {bus.endPlace || route.nameMl}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                  {route.nameMl}
+                </span>
+                <ArrowRight
+                  className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate text-xs sm:text-sm">{route.nameEn}</span>
+              </>
+            )}
           </div>
 
           {hasOffset && adjustedTiming && (
             <p className="text-xs text-stone-500 dark:text-zinc-400">
-              പ്രധാന സ്റ്റോപ്പ്: {bus.timeStr} · +{adjustedTiming.offsetMinutes} മിനിറ്റ് (
+              {bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'}: {bus.timeStr} · +{adjustedTiming.offsetMinutes} മിനിറ്റ് (
               {adjustedTiming.stopLabelMl})
             </p>
           )}
 
           {!hasOffset && isCustomLocation && adjustedTiming && !adjustedTiming.matchesRouteStop && (
             <p className="text-xs text-stone-500 dark:text-zinc-400">
-              പ്രധാന സ്റ്റോപ്പ് സമയം · Main Stop departure
+              {bus.startPlace ? `${bus.startPlace} സമയം` : 'പ്രധാന സ്റ്റോപ്പ് സമയം · Main Stop departure'}
             </p>
           )}
 
@@ -93,6 +110,11 @@ export function BusCard({
           >
             {displayTime}
           </div>
+          {bus.endTimeStr && (
+            <div className="font-mono-num text-[11px] font-medium text-stone-500 dark:text-zinc-400 mt-0.5">
+              എത്തുന്നത് · {bus.endTimeStr}
+            </div>
+          )}
           {countdown ? (
             <div
               className={`mt-1 text-xs font-semibold tabular-nums ${
