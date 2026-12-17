@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useRef } from 'react';
 import { HUB_COORDS, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
+  AutoRideTelemetry,
   BusScheduleItem,
   BusStatusType,
   CloudLiveRide,
@@ -37,6 +38,7 @@ interface LiveMapViewProps {
   selectedBusId: string | null;
   onSelectBusId: (id: string) => void;
   sharedRide: SharedRideState;
+  activeRideTelemetry: AutoRideTelemetry | null;
   userLocation: UserLocationState;
   onToggleShareRide: (busId: string) => void;
   onSubmitStatus: (bus: BusScheduleItem, status: BusStatusType) => void;
@@ -52,6 +54,7 @@ export function LiveMapView({
   selectedBusId,
   onSelectBusId,
   sharedRide,
+  activeRideTelemetry,
   userLocation,
   onToggleShareRide,
   onSubmitStatus,
@@ -497,6 +500,30 @@ export function LiveMapView({
                       </div>
                     </div>
                   </div>
+
+                  {/* Automatic On-Board Telemetry Readout */}
+                  {activeRideTelemetry && activeRideTelemetry.bus.id === activeBus.id && (
+                    <div className="rounded-2xl bg-[#FAF6EE] dark:bg-[#0D1410] border border-[#E5DBC8] dark:border-[#233228] p-3 space-y-1 text-xs">
+                      <div className="flex items-center justify-between gap-2 font-semibold">
+                        <span className="text-emerald-800 dark:text-emerald-300">
+                          ഓട്ടോ ലൈവ് ട്രാക്കിംഗ് · Auto Telemetry
+                        </span>
+                        <span className={STATUS_META[activeRideTelemetry.derivedStatus].colorClass}>
+                          {activeRideTelemetry.delayMinutes >= 4
+                            ? `${activeRideTelemetry.delayMinutes} മിനിറ്റ് ലേറ്റ്`
+                            : activeRideTelemetry.delayMinutes <= -4
+                              ? `${Math.abs(activeRideTelemetry.delayMinutes)} മിനിറ്റ് നേരത്തെ`
+                              : 'കൃത്യസമയം'}
+                        </span>
+                      </div>
+                      <div className="text-stone-600 dark:text-zinc-400 tabular-nums">
+                        അടുത്ത സ്റ്റോപ്പ് ({activeRideTelemetry.nextStopMl}):{' '}
+                        {activeRideTelemetry.nextStopEtaMin > 0
+                          ? `${activeRideTelemetry.nextStopEtaMin} മിനിറ്റ് (${activeRideTelemetry.nextStopTimeStr})`
+                          : 'ലക്ഷ്യസ്ഥാനത്ത് എത്തി'}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Share My Ride Toggle Button */}
                   <button

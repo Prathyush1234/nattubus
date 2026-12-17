@@ -35,7 +35,7 @@ interface AdminModalProps {
   onPublishReleaseConfig: (config: AppReleaseConfig) => Promise<void>;
 }
 
-const ADMIN_PIN = '1234';
+const ADMIN_PIN = '472544';
 
 export function AdminModal({
   isOpen,
@@ -134,7 +134,7 @@ export function AdminModal({
       setPinError('');
       setPinInput('');
     } else {
-      setPinError('തെറ്റായ പിൻ · Incorrect PIN (Default: 1234)');
+      setPinError('തെറ്റായ പിൻ · Incorrect PIN');
     }
   };
 
@@ -224,7 +224,7 @@ export function AdminModal({
                 അഡ്മിൻ പിൻ നൽകുക · Enter Admin PIN
               </h3>
               <p className="text-xs sm:text-sm text-stone-600 dark:text-zinc-400">
-                ബസ് സമയവിവരങ്ങൾ തിരുത്താൻ സുരക്ഷാ പിൻ നൽകുക (Default PIN: 1234)
+                ബസ് സമയവിവരങ്ങൾ തിരുത്താൻ സുരക്ഷാ പിൻ നൽകുക
               </p>
             </div>
 
@@ -235,7 +235,7 @@ export function AdminModal({
                 maxLength={8}
                 value={pinInput}
                 onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Enter PIN (1234)"
+                placeholder="••••••"
                 autoFocus
                 className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 text-center font-mono-num text-lg tracking-widest text-stone-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-teal-600"
               />

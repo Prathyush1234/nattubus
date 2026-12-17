@@ -1,5 +1,5 @@
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminModal } from './components/AdminModal';
 import { BottomNav } from './components/BottomNav';
 import { Header } from './components/Header';
@@ -24,6 +24,7 @@ import {
 } from './firebase';
 import {
   AppReleaseConfig,
+  AutoRideTelemetry,
   BusScheduleItem,
   BusStatusType,
   CloudLiveRide,
@@ -38,8 +39,14 @@ import {
   detectKodularEnvironment,
   KodularEnvInfo,
 } from './utils/kodular';
-import { findNearestLocalStop, LOCAL_STOPS } from './utils/location';
-import { interpolatePositionAlongWaypoints, STATUS_META } from './utils/time';
+import { findNearestLocalStop, haversineKm, LOCAL_STOPS } from './utils/location';
+import {
+  computeSpeedKmh,
+  detectLikelyRidingBus,
+  evaluateBusTelemetry,
+  GpsSample,
+} from './utils/rideTracker';
+import { getMinutesFromDate, interpolatePositionAlongWaypoints, STATUS_META } from './utils/time';
 
 const STORAGE_KEYS = {
   SCHEDULES: 'nattubus_schedules_v1',
@@ -164,6 +171,10 @@ export default function App() {
   });
   const [kodularEnv, setKodularEnv] = useState<KodularEnvInfo>(() => detectKodularEnvironment());
 
+  // Automatic on-board ride telemetry state
+  const [liveSpeedKmh, setLiveSpeedKmh] = useState<number | null>(null);
+  const [dismissedAutoBusId, setDismissedAutoBusId] = useState<string | null>(null);
+
   // Subtle Toast notification
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -174,6 +185,12 @@ export default function App() {
   const channelRef = useRef<BroadcastChannel | null>(null);
   const lastLiveRidePushRef = useRef<number>(0);
   const activeCloudRideRef = useRef<{ bus: BusScheduleItem; lat: number; lng: number } | null>(null);
+  const lastGpsSampleRef = useRef<GpsSample | null>(null);
+  const lastAutoStatusRef = useRef<{
+    busId: string;
+    status: BusStatusType;
+    pushedAt: number;
+  } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -511,6 +528,16 @@ export default function App() {
             window.clearInterval(simIntervalRef.current);
             simIntervalRef.current = null;
           }
+          const sample: GpsSample = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+            timestamp: Date.now(),
+            speedMs: position.coords.speed,
+          };
+          const speed = computeSpeedKmh(lastGpsSampleRef.current, sample);
+          lastGpsSampleRef.current = sample;
+          if (speed !== null) setLiveSpeedKmh(speed);
+
           setSharedRide((prev) => ({
             ...prev,
             active: true,
@@ -649,8 +676,61 @@ export default function App() {
       });
   }, [handleDetectGps]);
 
+  // Passive GPS watch when user has GPS location enabled (for automatic bus ride detection & stop updates)
+  useEffect(() => {
+    if (
+      userLocation.mode !== 'gps' ||
+      userLocation.isOutsideArea ||
+      sharedRide.active ||
+      !('geolocation' in navigator)
+    ) {
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const sample: GpsSample = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          timestamp: Date.now(),
+          speedMs: position.coords.speed,
+        };
+        const speed = computeSpeedKmh(lastGpsSampleRef.current, sample);
+        lastGpsSampleRef.current = sample;
+        if (speed !== null) setLiveSpeedKmh(speed);
+
+        setUserLocation((prev) => {
+          if (prev.mode !== 'gps') return prev;
+          const movedKm = haversineKm(prev.lat, prev.lng, sample.lat, sample.lng);
+          if (movedKm < 0.08) return prev;
+          const { stop, distanceKm } = findNearestLocalStop(sample.lat, sample.lng);
+          const isOutsideArea = distanceKm > 25;
+          return {
+            ...prev,
+            stopId: isOutsideArea ? 'hub' : stop.id,
+            labelMl: isOutsideArea ? LOCAL_STOPS[0].labelMl : stop.labelMl,
+            labelEn: isOutsideArea ? LOCAL_STOPS[0].labelEn : stop.labelEn,
+            lat: sample.lat,
+            lng: sample.lng,
+            isOutsideArea,
+          };
+        });
+      },
+      () => {
+        // Ignore passive watch timeout/errors silently
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 10000,
+      }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [userLocation.mode, userLocation.isOutsideArea, sharedRide.active]);
+
   const handleSubmitStatus = useCallback(
-    (bus: BusScheduleItem, status: BusStatusType) => {
+    (bus: BusScheduleItem, status: BusStatusType, silent = false) => {
       const report: CrowdsourcedReport = {
         id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         busId: bus.id,
@@ -665,11 +745,88 @@ export default function App() {
       setReports((prev) => [report, ...prev].slice(0, 60));
       channelRef.current?.postMessage({ type: 'REPORT_ADDED', report });
       void addReportToCloud(report).catch(() => {});
-      const meta = STATUS_META[status];
-      showToast(`${bus.busName}: ${meta.ml} (${meta.en})`);
+      if (!silent) {
+        const meta = STATUS_META[status];
+        showToast(`${bus.busName}: ${meta.ml} (${meta.en})`);
+      }
     },
     [sharedRide, showToast]
   );
+
+  // Compute automatic on-board bus telemetry (timing, delay, next stop ETA)
+  const currentMinutes = getMinutesFromDate(now);
+  const activeRideTelemetry: AutoRideTelemetry | null = useMemo(() => {
+    if (sharedRide.active && sharedRide.busId && sharedRide.lat !== null && sharedRide.lng !== null) {
+      const bus = schedules.find((b) => b.id === sharedRide.busId);
+      if (bus) {
+        const route = ROUTE_MAP[bus.routeId];
+        if (route) {
+          return evaluateBusTelemetry(
+            bus,
+            route,
+            sharedRide.lat,
+            sharedRide.lng,
+            currentMinutes,
+            sharedRide.isSimulated ? 28 : liveSpeedKmh,
+            false
+          );
+        }
+      }
+    }
+
+    if (userLocation.mode === 'gps' && !userLocation.isOutsideArea) {
+      const detected = detectLikelyRidingBus(
+        schedules,
+        ROUTE_MAP,
+        userLocation.lat,
+        userLocation.lng,
+        currentMinutes,
+        liveSpeedKmh
+      );
+      if (detected && detected.bus.id !== dismissedAutoBusId) {
+        return detected;
+      }
+    }
+
+    return null;
+  }, [
+    sharedRide.active,
+    sharedRide.busId,
+    sharedRide.lat,
+    sharedRide.lng,
+    sharedRide.isSimulated,
+    schedules,
+    currentMinutes,
+    liveSpeedKmh,
+    userLocation.mode,
+    userLocation.isOutsideArea,
+    userLocation.lat,
+    userLocation.lng,
+    dismissedAutoBusId,
+  ]);
+
+  // Automatically publish live bus status updates when sharing an active ride
+  useEffect(() => {
+    if (!sharedRide.active || !activeRideTelemetry || activeRideTelemetry.isAutoDetected) return;
+
+    const nowTs = Date.now();
+    const prev = lastAutoStatusRef.current;
+    const statusChanged =
+      !prev ||
+      prev.busId !== activeRideTelemetry.bus.id ||
+      prev.status !== activeRideTelemetry.derivedStatus;
+    const intervalElapsed = !prev || nowTs - prev.pushedAt >= 180_000;
+
+    if (!statusChanged && !intervalElapsed) return;
+
+    lastAutoStatusRef.current = {
+      busId: activeRideTelemetry.bus.id,
+      status: activeRideTelemetry.derivedStatus,
+      pushedAt: nowTs,
+    };
+
+    handleSubmitStatus(activeRideTelemetry.bus, activeRideTelemetry.derivedStatus, true);
+  }, [sharedRide.active, activeRideTelemetry, handleSubmitStatus]);
 
   const isAuthorizedAdmin = Boolean(
     adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
@@ -831,6 +988,17 @@ export default function App() {
             schedules={schedules}
             reports={reports}
             sharedRide={sharedRide}
+            activeRideTelemetry={activeRideTelemetry}
+            onStartSharingBus={(busId) => handleToggleShareRide(busId)}
+            onStopSharing={() => {
+              stopRideTracking();
+              showToast('യാത്ര പങ്കിടൽ നിർത്തി · Stopped sharing ride');
+            }}
+            onDismissAutoRide={() => {
+              if (activeRideTelemetry) {
+                setDismissedAutoBusId(activeRideTelemetry.bus.id);
+              }
+            }}
             userLocation={userLocation}
             onDetectGps={() => handleDetectGps(false)}
             onSelectStop={handleSelectStop}
@@ -869,6 +1037,7 @@ export default function App() {
             selectedBusId={selectedBusId}
             onSelectBusId={setSelectedBusId}
             sharedRide={sharedRide}
+            activeRideTelemetry={activeRideTelemetry}
             userLocation={userLocation}
             onToggleShareRide={handleToggleShareRide}
             onSubmitStatus={handleSubmitStatus}

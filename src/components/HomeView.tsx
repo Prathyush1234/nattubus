@@ -2,6 +2,7 @@ import { ArrowRight, BusFront, Clock, Compass, MapPin, Navigation, Radio } from 
 import { useMemo, useState } from 'react';
 import { ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
+  AutoRideTelemetry,
   BusScheduleItem,
   CrowdsourcedReport,
   RouteId,
@@ -18,6 +19,7 @@ import {
   getMinutesFromDate,
   STATUS_META,
 } from '../utils/time';
+import { ActiveRideTrackerCard } from './ActiveRideTrackerCard';
 import { BusCard } from './BusCard';
 import { LocationBar } from './LocationBar';
 
@@ -25,6 +27,10 @@ interface HomeViewProps {
   schedules: BusScheduleItem[];
   reports: CrowdsourcedReport[];
   sharedRide: SharedRideState;
+  activeRideTelemetry: AutoRideTelemetry | null;
+  onStartSharingBus: (busId: string) => void;
+  onStopSharing: () => void;
+  onDismissAutoRide: () => void;
   userLocation: UserLocationState;
   onDetectGps: () => void;
   onSelectStop: (stopId: string) => void;
@@ -38,6 +44,10 @@ export function HomeView({
   schedules,
   reports,
   sharedRide,
+  activeRideTelemetry,
+  onStartSharingBus,
+  onStopSharing,
+  onDismissAutoRide,
   userLocation,
   onDetectGps,
   onSelectStop,
@@ -203,6 +213,18 @@ export function HomeView({
         onDetectGps={onDetectGps}
         onSelectStop={onSelectStop}
       />
+
+      {/* Automatic / Live On-Board Bus Time & Status Tracker */}
+      {activeRideTelemetry && (
+        <ActiveRideTrackerCard
+          telemetry={activeRideTelemetry}
+          isSharingLive={sharedRide.active && sharedRide.busId === activeRideTelemetry.bus.id}
+          onStartSharing={() => onStartSharingBus(activeRideTelemetry.bus.id)}
+          onStopSharing={onStopSharing}
+          onDismissAuto={onDismissAutoRide}
+          onOpenMap={onGoToMap}
+        />
+      )}
 
       {/* Live Summary Stats Badge / Bar: Active Crowdsourced Reports & Buses on Road */}
       <section aria-label="Live transit summary">

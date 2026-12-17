@@ -117,3 +117,21 @@ export interface CloudLiveRide {
   updatedAtMs: number;
 }
 
+export interface AutoRideTelemetry {
+  bus: BusScheduleItem;
+  route: RouteInfo;
+  progress: number;
+  distanceFromRouteKm: number;
+  speedKmh: number | null;
+  delayMinutes: number;
+  derivedStatus: BusStatusType;
+  currentStopMl: string;
+  nextStopMl: string;
+  nextStopEtaMin: number;
+  nextStopTimeStr: string;
+  finalStopEtaMin: number;
+  finalStopTimeStr: string;
+  isAutoDetected: boolean;
+}
+
+
