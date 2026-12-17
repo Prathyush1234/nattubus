@@ -1,7 +1,22 @@
-import { Check, Lock, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
-import { FormEvent, useMemo, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  Check,
+  Cloud,
+  Lock,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Send,
+  Smartphone,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ADMIN_EMAIL, CURRENT_WEB_VERSION } from '../constants/version';
 import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
-import { BusScheduleItem, RouteId } from '../types/bus';
+import { AppReleaseConfig, BusScheduleItem, RouteId } from '../types/bus';
 import { formatTime12hFrom24h, formatTime12hTo24h } from '../utils/time';
 
 interface AdminModalProps {
@@ -12,6 +27,12 @@ interface AdminModalProps {
   onUpdateBus: (item: BusScheduleItem) => void;
   onDeleteBus: (id: string) => void;
   onResetDefaults: () => void;
+  adminUser: User | null;
+  onSignInAdmin: () => Promise<void>;
+  onSignOutAdmin: () => Promise<void>;
+  onSyncAllSchedulesToCloud: () => Promise<void>;
+  releaseConfig: AppReleaseConfig | null;
+  onPublishReleaseConfig: (config: AppReleaseConfig) => Promise<void>;
 }
 
 const ADMIN_PIN = '1234';
@@ -24,10 +45,19 @@ export function AdminModal({
   onUpdateBus,
   onDeleteBus,
   onResetDefaults,
+  adminUser,
+  onSignInAdmin,
+  onSignOutAdmin,
+  onSyncAllSchedulesToCloud,
+  releaseConfig,
+  onPublishReleaseConfig,
 }: AdminModalProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [adminSection, setAdminSection] = useState<'schedules' | 'updates'>('schedules');
+  const [isBusyCloud, setIsBusyCloud] = useState(false);
+  const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
 
   // Add form state
   const [newRoute, setNewRoute] = useState<RouteId>('kottakkadavu');
@@ -47,6 +77,38 @@ export function AdminModal({
   const [editNote, setEditNote] = useState('');
 
   const [confirmReset, setConfirmReset] = useState(false);
+
+  // Release / Kodular update publisher state
+  const [webVersion, setWebVersion] = useState(releaseConfig?.webVersion ?? CURRENT_WEB_VERSION);
+  const [kodularVersionCode, setKodularVersionCode] = useState(
+    String(releaseConfig?.kodularVersionCode ?? 1)
+  );
+  const [kodularVersionName, setKodularVersionName] = useState(
+    releaseConfig?.kodularVersionName ?? '1.0.0'
+  );
+  const [apkDownloadUrl, setApkDownloadUrl] = useState(releaseConfig?.apkDownloadUrl ?? '');
+  const [releaseNotesMl, setReleaseNotesMl] = useState(
+    releaseConfig?.releaseNotesMl ?? 'പുതിയ ബസ് സമയങ്ങളും വേഗതയുള്ള മാപ്പും'
+  );
+  const [releaseNotesEn, setReleaseNotesEn] = useState(
+    releaseConfig?.releaseNotesEn ?? 'Updated bus timings and performance improvements'
+  );
+  const [isMandatory, setIsMandatory] = useState(releaseConfig?.isMandatory ?? false);
+
+  useEffect(() => {
+    if (!releaseConfig) return;
+    setWebVersion(releaseConfig.webVersion);
+    setKodularVersionCode(String(releaseConfig.kodularVersionCode));
+    setKodularVersionName(releaseConfig.kodularVersionName);
+    setApkDownloadUrl(releaseConfig.apkDownloadUrl);
+    setReleaseNotesMl(releaseConfig.releaseNotesMl);
+    setReleaseNotesEn(releaseConfig.releaseNotesEn);
+    setIsMandatory(releaseConfig.isMandatory);
+  }, [releaseConfig]);
+
+  const isAuthorizedAdminEmail = Boolean(
+    adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
 
   const filteredList = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -192,7 +254,125 @@ export function AdminModal({
             </button>
           </form>
         ) : (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+            {/* Cloud Sync & Google Admin Auth Status */}
+            <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 p-3.5 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Cloud className="w-4 h-4 text-emerald-700 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-stone-900 dark:text-zinc-100">
+                      {isAuthorizedAdminEmail
+                        ? `ലൈവ് ക്ലൗഡ് സിങ്ക് സജീവം · Live Cloud Sync Active (${adminUser?.email})`
+                        : 'എല്ലാ ഫോണുകളിലേക്കും അപ്‌ഡേറ്റ് എത്താൻ Google സൈൻ-ഇൻ ചെയ്യുക'}
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-stone-600 dark:text-zinc-400">
+                      {isAuthorizedAdminEmail
+                        ? 'നിങ്ങൾ വരുത്തുന്ന ബസ് സമയ മാറ്റങ്ങളും ആപ്പ് അപ്‌ഡേറ്റുകളും എല്ലാ ഉപയോക്താക്കൾക്കും തത്സമയം ലഭിക്കും.'
+                        : adminUser
+                          ? `Signed in as ${adminUser.email}. Cloud publish requires admin account (${ADMIN_EMAIL}).`
+                          : `Sign in with ${ADMIN_EMAIL} to push schedule & Kodular app updates to all users.`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {!adminUser ? (
+                    <button
+                      type="button"
+                      disabled={isBusyCloud}
+                      onClick={async () => {
+                        setIsBusyCloud(true);
+                        setCloudStatusMsg(null);
+                        try {
+                          await onSignInAdmin();
+                        } catch (err) {
+                          setCloudStatusMsg(
+                            err instanceof Error ? err.message : 'Google Sign-In failed'
+                          );
+                        } finally {
+                          setIsBusyCloud(false);
+                        }
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Google Sign-In</span>
+                    </button>
+                  ) : (
+                    <>
+                      {isAuthorizedAdminEmail && (
+                        <button
+                          type="button"
+                          disabled={isBusyCloud}
+                          onClick={async () => {
+                            setIsBusyCloud(true);
+                            setCloudStatusMsg(null);
+                            try {
+                              await onSyncAllSchedulesToCloud();
+                              setCloudStatusMsg('എല്ലാ ഉപയോക്താക്കൾക്കുമായി സിങ്ക് ചെയ്തു · Synced!');
+                            } catch (err) {
+                              setCloudStatusMsg(
+                                err instanceof Error ? err.message : 'Sync failed'
+                              );
+                            } finally {
+                              setIsBusyCloud(false);
+                            }
+                          }}
+                          className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                        >
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Sync Now</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void onSignOutAdmin()}
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-700 text-stone-700 dark:text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Sign Out</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {cloudStatusMsg && (
+                <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                  {cloudStatusMsg}
+                </p>
+              )}
+            </div>
+
+            {/* Section Switcher: Bus Timings vs App/Kodular Updates */}
+            <div className="flex items-center gap-2 p-1 rounded-2xl bg-stone-100 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setAdminSection('schedules')}
+                className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-colors ${
+                  adminSection === 'schedules'
+                    ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                ബസ് സമയം · Bus Timings
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminSection('updates')}
+                className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  adminSection === 'updates'
+                    ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" aria-hidden="true" />
+                <span>ആപ്പ് / കോഡുലാർ അപ്‌ഡേറ്റ് · App Updates</span>
+              </button>
+            </div>
+
+            {adminSection === 'schedules' ? (
+              <>
             {/* Add New Bus Form */}
             <form
               onSubmit={handleAddSubmit}
@@ -442,6 +622,171 @@ export function AdminModal({
                 })}
               </ul>
             </div>
+              </>
+            ) : (
+              <div className="space-y-5">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setIsBusyCloud(true);
+                    setCloudStatusMsg(null);
+                    try {
+                      await onPublishReleaseConfig({
+                        webVersion: webVersion.trim() || CURRENT_WEB_VERSION,
+                        kodularVersionCode: Math.max(1, parseInt(kodularVersionCode, 10) || 1),
+                        kodularVersionName: kodularVersionName.trim() || '1.0.0',
+                        apkDownloadUrl: apkDownloadUrl.trim(),
+                        releaseNotesMl: releaseNotesMl.trim(),
+                        releaseNotesEn: releaseNotesEn.trim(),
+                        isMandatory,
+                      });
+                      setCloudStatusMsg(
+                        'ആപ്പ് / കോഡുലാർ അപ്‌ഡേറ്റ് എല്ലാവരിലേക്കും അയച്ചു · Update Published!'
+                      );
+                    } catch (err) {
+                      setCloudStatusMsg(
+                        err instanceof Error
+                          ? err.message
+                          : 'Please sign in with Admin Google account first.'
+                      );
+                    } finally {
+                      setIsBusyCloud(false);
+                    }
+                  }}
+                  className="rounded-2xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-4 space-y-4"
+                >
+                  <div>
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-zinc-100">
+                      പുതിയ വെബ് / കോഡുലാർ അപ്‌ഡേറ്റ് അയയ്ക്കുക · Push App & APK Update
+                    </h3>
+                    <p className="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">
+                      നിലവിൽ ആപ്പ് ഉപയോഗിക്കുന്ന എല്ലാവർക്കും അപ്‌ഡേറ്റ് അറിയിപ്പ് തത്സമയം ലഭിക്കും.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        Web Version (നിലവിൽ: {CURRENT_WEB_VERSION})
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        pattern="^[0-9]+\.[0-9]+\.[0-9]+$"
+                        value={webVersion}
+                        onChange={(e) => setWebVersion(e.target.value)}
+                        placeholder="2.1.1"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        Kodular Version Code (Integer)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={kodularVersionCode}
+                        onChange={(e) => setKodularVersionCode(e.target.value)}
+                        placeholder="2"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        Kodular Version Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={kodularVersionName}
+                        onChange={(e) => setKodularVersionName(e.target.value)}
+                        placeholder="2.0.0"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                      APK / Play Store Download URL (https://...)
+                    </label>
+                    <input
+                      type="url"
+                      value={apkDownloadUrl}
+                      onChange={(e) => setApkDownloadUrl(e.target.value)}
+                      placeholder="https://github.com/.../releases/latest/download/nattubus.apk"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        അപ്‌ഡേറ്റ് കുറിപ്പ് (മലയാളം)
+                      </label>
+                      <input
+                        type="text"
+                        value={releaseNotesMl}
+                        onChange={(e) => setReleaseNotesMl(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        Release Notes (English)
+                      </label>
+                      <input
+                        type="text"
+                        value={releaseNotesEn}
+                        onChange={(e) => setReleaseNotesEn(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2.5 text-xs sm:text-sm text-stone-700 dark:text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isMandatory}
+                      onChange={(e) => setIsMandatory(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-700 rounded"
+                    />
+                    <span>നിർബന്ധിത കോഡുലാർ അപ്‌ഡേറ്റ് · Mandatory APK Update (hide Later button)</span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={isBusyCloud || !isAuthorizedAdminEmail}
+                    className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Send className="w-4 h-4" aria-hidden="true" />
+                    <span>അപ്‌ഡേറ്റ് പബ്ലിഷ് ചെയ്യുക · Publish Update to All Users</span>
+                  </button>
+                </form>
+
+                {/* Kodular Creator Setup Instructions */}
+                <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-4 space-y-2 text-xs text-stone-600 dark:text-zinc-400 leading-relaxed">
+                  <h4 className="font-bold text-stone-900 dark:text-zinc-100">
+                    കോഡുലാർ (Kodular) ആപ്പിൽ അപ്‌ഡേറ്റ് എത്താനുള്ള 3 ഘട്ടങ്ങൾ:
+                  </h4>
+                  <ol className="list-decimal list-inside space-y-1.5">
+                    <li>
+                      <strong>WebViewer HomeUrl:</strong> കോഡുലാറിലെ <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">Web_Viewer1.HomeUrl</code>-ൽ URL-ന്റെ അവസാനം <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">?kodular_v=1</code> (നിങ്ങളുടെ Screen1 Version Code) ചേർക്കുക.
+                    </li>
+                    <li>
+                      <strong>Web Update (ഹോസ്റ്റിംഗ് അപ്‌ഡേറ്റ്):</strong> ബസ് സമയങ്ങളോ ഡിസൈനോ മാറ്റിയാൽ പുതിയ കോഡ് അപ്‌ലോഡ് ചെയ്യുമ്പോൾ തന്നെ WebView-ൽ പുതിയ പതിപ്പ് ലഭിക്കും, അല്ലെങ്കിൽ മുകളിൽ <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">Web Version</code> കൂട്ടിയാൽ തുറന്നിരിക്കുന്ന എല്ലാവർക്കും ഉടൻ Update ബട്ടൺ കാണിക്കും.
+                    </li>
+                    <li>
+                      <strong>APK Download in Kodular:</strong> <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">Web_Viewer1.FollowLinks = true</code> ആക്കുക, അല്ലെങ്കിൽ <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">WebViewStringChanged</code> ബ്ലോക്കിൽ <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">OPEN_URL:</code> വരുമ്പോൾ <code className="px-1 py-0.5 rounded bg-stone-100 dark:bg-zinc-800">Activity_Starter</code> വഴി ബ്രൗസറിൽ APK ലിങ്ക് തുറക്കുക.
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

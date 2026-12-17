@@ -14,6 +14,7 @@ import { HUB_COORDS, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
   BusScheduleItem,
   BusStatusType,
+  CloudLiveRide,
   CrowdsourcedReport,
   RouteId,
   SharedRideState,
@@ -32,6 +33,7 @@ import {
 interface LiveMapViewProps {
   schedules: BusScheduleItem[];
   reports: CrowdsourcedReport[];
+  cloudLiveRides: CloudLiveRide[];
   selectedBusId: string | null;
   onSelectBusId: (id: string) => void;
   sharedRide: SharedRideState;
@@ -46,6 +48,7 @@ const BUS_MARKER_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="no
 export function LiveMapView({
   schedules,
   reports,
+  cloudLiveRides,
   selectedBusId,
   onSelectBusId,
   sharedRide,
@@ -207,7 +210,40 @@ export function LiveMapView({
 
     layer.clearLayers();
 
-    const itemsToShow = [...liveTransitBuses];
+    const cloudRideMap = new Map<string, CloudLiveRide>();
+    for (const ride of cloudLiveRides) {
+      cloudRideMap.set(ride.busId, ride);
+    }
+
+    const itemsToShow = liveTransitBuses.map((item) => {
+      const liveRide = cloudRideMap.get(item.bus.id);
+      if (liveRide) {
+        return {
+          ...item,
+          pos: { lat: liveRide.lat, lng: liveRide.lng },
+          statusLabel: liveRide.isSimulated
+            ? 'Live Crowd (Simulated)'
+            : 'Live Passenger GPS',
+        };
+      }
+      return item;
+    });
+
+    for (const liveRide of cloudLiveRides) {
+      if (!itemsToShow.some((i) => i.bus.id === liveRide.busId)) {
+        const bus = schedules.find((b) => b.id === liveRide.busId);
+        if (bus) {
+          itemsToShow.push({
+            bus,
+            route: ROUTE_MAP[bus.routeId],
+            pos: { lat: liveRide.lat, lng: liveRide.lng },
+            statusLabel: liveRide.isSimulated ? 'Live Crowd (Simulated)' : 'Live Passenger GPS',
+            isBoarding: false,
+          });
+        }
+      }
+    }
+
     if (activeBus && !itemsToShow.some((i) => i.bus.id === activeBus.id)) {
       const route = ROUTE_MAP[activeBus.routeId];
       itemsToShow.push({
@@ -221,9 +257,10 @@ export function LiveMapView({
 
     itemsToShow.forEach(({ bus, route, pos, statusLabel }) => {
       const isSelected = activeBus?.id === bus.id;
+      const hasCloudLive = cloudRideMap.has(bus.id);
       const report = latestReportByBus.get(bus.id);
       const statusText = report ? STATUS_META[report.status].ml : statusLabel;
-      const markerColor = isSelected ? '#0f766e' : '#18181b';
+      const markerColor = hasCloudLive ? '#059669' : isSelected ? '#0f766e' : '#18181b';
 
       const busIcon = L.divIcon({
         className: '',
@@ -231,7 +268,7 @@ export function LiveMapView({
         iconAnchor: [18, 18],
         html: `<div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;">
           ${
-            isSelected
+            isSelected || hasCloudLive
               ? '<div class="bus-marker-ring" style="position:absolute;inset:0;border-radius:9999px;background:rgba(15,118,110,0.35);"></div>'
               : ''
           }
@@ -252,7 +289,7 @@ export function LiveMapView({
       marker.on('click', () => onSelectBusId(bus.id));
       marker.addTo(layer);
     });
-  }, [liveTransitBuses, activeBus, latestReportByBus, onSelectBusId]);
+  }, [liveTransitBuses, cloudLiveRides, schedules, activeBus, latestReportByBus, onSelectBusId]);
 
   // Draw user's shared GPS ride marker or selected stop pin
   useEffect(() => {

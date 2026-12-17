@@ -1,0 +1,233 @@
+{
+  "entities": {
+    "ScheduleBundle": {
+      "title": "ScheduleBundle",
+      "description": "Master bus timetable bundle for Vallikkunnu Panchayat synced across all users.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "Array of bus schedule items (bounded to max 300 items)."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Monotonically increasing schedule revision number."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last schedule update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who published the schedule."
+        }
+      },
+      "required": ["items", "version", "updatedAt", "updatedBy"]
+    },
+    "AppReleaseConfig": {
+      "title": "AppReleaseConfig",
+      "description": "Published web app version and Kodular Android APK release metadata.",
+      "type": "object",
+      "properties": {
+        "webVersion": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Latest semantic web app version string."
+        },
+        "kodularVersionCode": {
+          "type": "integer",
+          "description": "Latest Kodular APK integer versionCode."
+        },
+        "kodularVersionName": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Human-readable Kodular APK version name."
+        },
+        "apkDownloadUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "HTTPS download URL for the updated Kodular APK or Play Store listing."
+        },
+        "releaseNotesMl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Malayalam release notes shown to users."
+        },
+        "releaseNotesEn": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "English release notes shown to users."
+        },
+        "isMandatory": {
+          "type": "boolean",
+          "description": "Whether the Kodular app update prompt is mandatory."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when release info was updated."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who published the release."
+        }
+      },
+      "required": [
+        "webVersion",
+        "kodularVersionCode",
+        "kodularVersionName",
+        "apkDownloadUrl",
+        "releaseNotesMl",
+        "releaseNotesEn",
+        "isMandatory",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "CrowdsourcedReport": {
+      "title": "CrowdsourcedReport",
+      "description": "Passenger-submitted bus status update.",
+      "type": "object",
+      "properties": {
+        "busId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "busName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "kottakkadavu",
+            "chemmad",
+            "university",
+            "feroke_mookkathukadavu",
+            "athani",
+            "kondotty_pallikkal",
+            "feroke_ramanattukara",
+            "kozhikode",
+            "parappanangadi",
+            "kadalundi"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["on_time", "late_5", "late_10", "passed", "cancelled"]
+        },
+        "timestamp": {
+          "type": "integer",
+          "description": "Client epoch milliseconds for display ordering."
+        },
+        "reporterLat": {
+          "type": "number"
+        },
+        "reporterLng": {
+          "type": "number"
+        },
+        "isSimulatedGps": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["busId", "busName", "routeId", "status", "timestamp", "createdAt"]
+    },
+    "LiveRide": {
+      "title": "LiveRide",
+      "description": "Active crowdsourced live bus location broadcast.",
+      "type": "object",
+      "properties": {
+        "busId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "busName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "routeId": {
+          "type": "string",
+          "maxLength": 40,
+          "enum": [
+            "kottakkadavu",
+            "chemmad",
+            "university",
+            "feroke_mookkathukadavu",
+            "athani",
+            "kondotty_pallikkal",
+            "feroke_ramanattukara",
+            "kozhikode",
+            "parappanangadi",
+            "kadalundi"
+          ]
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "isSimulated": {
+          "type": "boolean"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["busId", "busName", "routeId", "lat", "lng", "isSimulated", "active", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registered administrator record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/app_config/schedules": {
+      "schema": { "$ref": "#/entities/ScheduleBundle" },
+      "description": "Singleton document containing the live master bus timetable."
+    },
+    "/app_config/release": {
+      "schema": { "$ref": "#/entities/AppReleaseConfig" },
+      "description": "Singleton document storing latest web and Kodular Android APK release metadata."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CrowdsourcedReport" },
+      "description": "Public crowdsourced bus status reports."
+    },
+    "/live_rides/{busId}": {
+      "schema": { "$ref": "#/entities/LiveRide" },
+      "description": "Public live GPS ride location per bus."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents keyed by Firebase Auth UID."
+    }
+  }
+}

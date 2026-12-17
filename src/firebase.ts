@@ -1,0 +1,366 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDocFromServer,
+  getFirestore,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  Unsubscribe,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+import {
+  AppReleaseConfig,
+  BusScheduleItem,
+  CloudLiveRide,
+  CrowdsourcedReport,
+  RouteId,
+} from './types/bus';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function testConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+void testConnection();
+
+export async function signInAdminWithGoogle(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export async function signOutAdmin(): Promise<void> {
+  await signOut(auth);
+}
+
+function sanitizeScheduleItem(item: BusScheduleItem): Record<string, string | number> {
+  const clean: Record<string, string | number> = {
+    id: item.id,
+    routeId: item.routeId,
+    busName: item.busName,
+    timeStr: item.timeStr,
+    minutesFromMidnight: item.minutesFromMidnight,
+  };
+  if (item.busNameEn && item.busNameEn.trim()) {
+    clean.busNameEn = item.busNameEn.trim();
+  }
+  if (item.note && item.note.trim()) {
+    clean.note = item.note.trim();
+  }
+  return clean;
+}
+
+export function subscribeSchedules(
+  onUpdate: (items: BusScheduleItem[], version: number) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'app_config/schedules';
+  return onSnapshot(
+    doc(db, 'app_config', 'schedules'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (Array.isArray(data?.items) && data.items.length > 0) {
+        onUpdate(data.items as BusScheduleItem[], typeof data.version === 'number' ? data.version : 1);
+      }
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
+}
+
+export async function publishSchedulesToCloud(
+  items: BusScheduleItem[],
+  version: number
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Admin Google sign-in required to publish schedules');
+  }
+  const path = 'app_config/schedules';
+  try {
+    await setDoc(doc(db, 'app_config', 'schedules'), {
+      items: items.slice(0, 300).map(sanitizeScheduleItem),
+      version: Math.max(1, Math.floor(version)),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeReleaseConfig(
+  onUpdate: (config: AppReleaseConfig) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'app_config/release';
+  return onSnapshot(
+    doc(db, 'app_config', 'release'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (!data) return;
+      const updatedAtTs = data.updatedAt as Timestamp | undefined;
+      onUpdate({
+        webVersion: String(data.webVersion ?? '2.1.0'),
+        kodularVersionCode: Number(data.kodularVersionCode ?? 1),
+        kodularVersionName: String(data.kodularVersionName ?? '1.0.0'),
+        apkDownloadUrl: String(data.apkDownloadUrl ?? ''),
+        releaseNotesMl: String(data.releaseNotesMl ?? ''),
+        releaseNotesEn: String(data.releaseNotesEn ?? ''),
+        isMandatory: Boolean(data.isMandatory),
+        updatedAtMs: updatedAtTs?.toMillis?.() ?? Date.now(),
+      });
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
+}
+
+export async function publishReleaseConfigToCloud(
+  config: AppReleaseConfig
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Admin Google sign-in required to publish release updates');
+  }
+  const path = 'app_config/release';
+  try {
+    await setDoc(doc(db, 'app_config', 'release'), {
+      webVersion: config.webVersion.trim().slice(0, 32),
+      kodularVersionCode: Math.max(1, Math.floor(config.kodularVersionCode)),
+      kodularVersionName: config.kodularVersionName.trim().slice(0, 32),
+      apkDownloadUrl: config.apkDownloadUrl.trim().slice(0, 500),
+      releaseNotesMl: config.releaseNotesMl.trim().slice(0, 300),
+      releaseNotesEn: config.releaseNotesEn.trim().slice(0, 300),
+      isMandatory: Boolean(config.isMandatory),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeReports(
+  onUpdate: (reports: CrowdsourcedReport[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'reports';
+  const q = query(collection(db, path), orderBy('timestamp', 'desc'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: CrowdsourcedReport[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          busId: String(data.busId),
+          busName: String(data.busName),
+          routeId: data.routeId as RouteId,
+          status: data.status,
+          timestamp: Number(data.timestamp),
+          reporterLat: typeof data.reporterLat === 'number' ? data.reporterLat : undefined,
+          reporterLng: typeof data.reporterLng === 'number' ? data.reporterLng : undefined,
+          isSimulatedGps: typeof data.isSimulatedGps === 'boolean' ? data.isSimulatedGps : undefined,
+        };
+      });
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export async function addReportToCloud(report: CrowdsourcedReport): Promise<void> {
+  const path = `reports/${report.id}`;
+  const payload: Record<string, unknown> = {
+    busId: report.busId.slice(0, 128),
+    busName: report.busName.slice(0, 80),
+    routeId: report.routeId,
+    status: report.status,
+    timestamp: Math.floor(report.timestamp),
+    createdAt: serverTimestamp(),
+  };
+  if (
+    typeof report.reporterLat === 'number' &&
+    report.reporterLat >= 8 &&
+    report.reporterLat <= 13
+  ) {
+    payload.reporterLat = report.reporterLat;
+  }
+  if (
+    typeof report.reporterLng === 'number' &&
+    report.reporterLng >= 74 &&
+    report.reporterLng <= 78
+  ) {
+    payload.reporterLng = report.reporterLng;
+  }
+  if (typeof report.isSimulatedGps === 'boolean') {
+    payload.isSimulatedGps = report.isSimulatedGps;
+  }
+
+  try {
+    await setDoc(doc(db, 'reports', report.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeLiveRides(
+  onUpdate: (rides: CloudLiveRide[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'live_rides';
+  const q = query(collection(db, path), where('active', '==', true), limit(25));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const now = Date.now();
+      const rides: CloudLiveRide[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const ts = data.updatedAt as Timestamp | undefined;
+          return {
+            busId: String(data.busId),
+            busName: String(data.busName),
+            routeId: data.routeId as RouteId,
+            lat: Number(data.lat),
+            lng: Number(data.lng),
+            isSimulated: Boolean(data.isSimulated),
+            active: Boolean(data.active),
+            updatedAtMs: ts?.toMillis?.() ?? now,
+          };
+        })
+        // Ignore stale live rides older than 90 minutes
+        .filter((r) => now - r.updatedAtMs <= 90 * 60 * 1000);
+      onUpdate(rides);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export async function upsertLiveRideToCloud(ride: {
+  busId: string;
+  busName: string;
+  routeId: RouteId;
+  lat: number;
+  lng: number;
+  isSimulated: boolean;
+  active: boolean;
+}): Promise<void> {
+  if (ride.lat < 8 || ride.lat > 13 || ride.lng < 74 || ride.lng > 78) return;
+  const path = `live_rides/${ride.busId}`;
+  try {
+    await setDoc(doc(db, 'live_rides', ride.busId), {
+      busId: ride.busId.slice(0, 128),
+      busName: ride.busName.slice(0, 80),
+      routeId: ride.routeId,
+      lat: ride.lat,
+      lng: ride.lng,
+      isSimulated: ride.isSimulated,
+      active: ride.active,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}

@@ -1,3 +1,4 @@
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminModal } from './components/AdminModal';
 import { BottomNav } from './components/BottomNav';
@@ -5,16 +6,38 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { LiveMapView } from './components/LiveMapView';
 import { RoutesView } from './components/RoutesView';
+import { UpdatePromptBanner } from './components/UpdatePromptBanner';
+import { ADMIN_EMAIL, CURRENT_WEB_VERSION } from './constants/version';
 import { HUB_COORDS, INITIAL_BUS_SCHEDULES, ROUTE_MAP } from './data/busSchedules';
 import {
+  addReportToCloud,
+  auth,
+  publishReleaseConfigToCloud,
+  publishSchedulesToCloud,
+  signInAdminWithGoogle,
+  signOutAdmin,
+  subscribeLiveRides,
+  subscribeReleaseConfig,
+  subscribeReports,
+  subscribeSchedules,
+  upsertLiveRideToCloud,
+} from './firebase';
+import {
+  AppReleaseConfig,
   BusScheduleItem,
   BusStatusType,
+  CloudLiveRide,
   CrowdsourcedReport,
   RouteId,
   SharedRideState,
   TabId,
   UserLocationState,
 } from './types/bus';
+import {
+  compareSemver,
+  detectKodularEnvironment,
+  KodularEnvInfo,
+} from './utils/kodular';
 import { findNearestLocalStop, LOCAL_STOPS } from './utils/location';
 import { interpolatePositionAlongWaypoints, STATUS_META } from './utils/time';
 
@@ -23,6 +46,7 @@ const STORAGE_KEYS = {
   REPORTS: 'nattubus_reports_v1',
   THEME: 'nattubus_theme_v1',
   LOCATION: 'nattubus_location_v1',
+  DISMISSED_APK: 'nattubus_dismissed_apk_v1',
 };
 
 function loadInitialSchedules(): BusScheduleItem[] {
@@ -122,8 +146,23 @@ export default function App() {
   // User Location State for dynamic arrival time adjustment
   const [userLocation, setUserLocation] = useState<UserLocationState>(loadInitialLocation);
 
-  // Hidden Admin Modal
+  // Hidden Admin Modal & Firebase Cloud Sync state
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [scheduleVersion, setScheduleVersion] = useState<number>(1);
+  const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig | null>(null);
+  const [cloudLiveRides, setCloudLiveRides] = useState<CloudLiveRide[]>([]);
+  const [serverWebVersion, setServerWebVersion] = useState<string>(CURRENT_WEB_VERSION);
+  const [dismissedWebVersion, setDismissedWebVersion] = useState<string | null>(null);
+  const [dismissedKodularCode, setDismissedKodularCode] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DISMISSED_APK);
+      return raw ? parseInt(raw, 10) || null : null;
+    } catch {
+      return null;
+    }
+  });
+  const [kodularEnv, setKodularEnv] = useState<KodularEnvInfo>(() => detectKodularEnvironment());
 
   // Subtle Toast notification
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -133,6 +172,8 @@ export default function App() {
   const simIntervalRef = useRef<number | null>(null);
   const simProgressRef = useRef<number>(0.12);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const lastLiveRidePushRef = useRef<number>(0);
+  const activeCloudRideRef = useRef<{ bus: BusScheduleItem; lat: number; lng: number } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -229,6 +270,105 @@ export default function App() {
     };
   }, []);
 
+  // Firebase Auth & Real-time Firestore Subscriptions (schedules, reports, live rides, release updates)
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      setAdminUser(user);
+    });
+
+    const unsubSchedules = subscribeSchedules(
+      (cloudItems, version) => {
+        setSchedules(cloudItems);
+        setScheduleVersion(version);
+      },
+      (err) => console.warn('Schedules subscription note:', err)
+    );
+
+    const unsubRelease = subscribeReleaseConfig(
+      (cfg) => {
+        setReleaseConfig(cfg);
+      },
+      (err) => console.warn('Release config subscription note:', err)
+    );
+
+    const unsubReports = subscribeReports(
+      (cloudReports) => {
+        setReports((prev) => {
+          const merged = new Map<string, CrowdsourcedReport>();
+          for (const r of cloudReports) merged.set(r.id, r);
+          for (const r of prev) {
+            if (!merged.has(r.id)) merged.set(r.id, r);
+          }
+          return Array.from(merged.values())
+            .sort((a, b) => b.timestamp - a.timestamp)
+            .slice(0, 60);
+        });
+      },
+      (err) => console.warn('Reports subscription note:', err)
+    );
+
+    const unsubRides = subscribeLiveRides(
+      (rides) => {
+        setCloudLiveRides(rides);
+      },
+      (err) => console.warn('Live rides subscription note:', err)
+    );
+
+    return () => {
+      unsubAuth();
+      unsubSchedules();
+      unsubRelease();
+      unsubReports();
+      unsubRides();
+    };
+  }, []);
+
+  // Expose Kodular WebViewer JS bridge and poll /version.json on focus for newly deployed web updates
+  useEffect(() => {
+    const win = window as Window & {
+      nattubusSetKodularVersion?: (versionCode: number) => void;
+    };
+    win.nattubusSetKodularVersion = (code: number) => {
+      if (Number.isFinite(code) && code >= 1) {
+        try {
+          localStorage.setItem('nattubus_kodular_version_v1', String(Math.floor(code)));
+        } catch {
+          // Ignore
+        }
+        setKodularEnv({
+          isKodularWrapper: true,
+          installedVersionCode: Math.floor(code),
+        });
+      }
+    };
+
+    const checkWebVersion = async () => {
+      try {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data?.version === 'string' && data.version.trim()) {
+          setServerWebVersion(data.version.trim());
+        }
+      } catch {
+        // Ignore network errors when offline
+      }
+    };
+
+    void checkWebVersion();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkWebVersion();
+      }
+    };
+    window.addEventListener('focus', checkWebVersion);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', checkWebVersion);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const stopRideTracking = useCallback(() => {
     if (geoWatchIdRef.current !== null && 'geolocation' in navigator) {
       navigator.geolocation.clearWatch(geoWatchIdRef.current);
@@ -237,6 +377,19 @@ export default function App() {
     if (simIntervalRef.current !== null) {
       window.clearInterval(simIntervalRef.current);
       simIntervalRef.current = null;
+    }
+    const prevRide = activeCloudRideRef.current;
+    if (prevRide) {
+      activeCloudRideRef.current = null;
+      void upsertLiveRideToCloud({
+        busId: prevRide.bus.id,
+        busName: prevRide.bus.busName,
+        routeId: prevRide.bus.routeId,
+        lat: prevRide.lat,
+        lng: prevRide.lng,
+        isSimulated: false,
+        active: false,
+      }).catch(() => {});
     }
     setSharedRide({
       active: false,
@@ -250,6 +403,31 @@ export default function App() {
       errorMsg: null,
     });
   }, []);
+
+  // Sync active shared ride coordinates to Firestore (throttled every 5s)
+  useEffect(() => {
+    if (!sharedRide.active || !sharedRide.busId || sharedRide.lat === null || sharedRide.lng === null) {
+      return;
+    }
+    const bus = schedules.find((b) => b.id === sharedRide.busId);
+    if (!bus) return;
+
+    activeCloudRideRef.current = { bus, lat: sharedRide.lat, lng: sharedRide.lng };
+
+    const nowTs = Date.now();
+    if (nowTs - lastLiveRidePushRef.current < 5000) return;
+    lastLiveRidePushRef.current = nowTs;
+
+    void upsertLiveRideToCloud({
+      busId: bus.id,
+      busName: bus.busName,
+      routeId: bus.routeId,
+      lat: sharedRide.lat,
+      lng: sharedRide.lng,
+      isSimulated: sharedRide.isSimulated,
+      active: true,
+    }).catch(() => {});
+  }, [sharedRide.active, sharedRide.busId, sharedRide.lat, sharedRide.lng, sharedRide.isSimulated, schedules]);
 
   // Clean up tracking watchers on unmount
   useEffect(() => {
@@ -486,10 +664,29 @@ export default function App() {
       };
       setReports((prev) => [report, ...prev].slice(0, 60));
       channelRef.current?.postMessage({ type: 'REPORT_ADDED', report });
+      void addReportToCloud(report).catch(() => {});
       const meta = STATUS_META[status];
       showToast(`${bus.busName}: ${meta.ml} (${meta.en})`);
     },
     [sharedRide, showToast]
+  );
+
+  const isAuthorizedAdmin = Boolean(
+    adminUser?.email && adminUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
+  const syncSchedulesIfAdmin = useCallback(
+    (nextSchedules: BusScheduleItem[]) => {
+      if (!isAuthorizedAdmin) return;
+      const nextVersion = scheduleVersion + 1;
+      setScheduleVersion(nextVersion);
+      void publishSchedulesToCloud(nextSchedules, nextVersion)
+        .then(() => {
+          showToast('എല്ലാ ഉപയോക്താക്കളിലേക്കും സിങ്ക് ചെയ്തു · Live Synced');
+        })
+        .catch(() => {});
+    },
+    [isAuthorizedAdmin, scheduleVersion, showToast]
   );
 
   // Admin CRUD handlers
@@ -502,11 +699,12 @@ export default function App() {
       setSchedules((prev) => {
         const next = [...prev, newItem];
         channelRef.current?.postMessage({ type: 'SCHEDULES_UPDATED', schedules: next });
+        syncSchedulesIfAdmin(next);
         return next;
       });
       showToast(`ചേർത്തു · Added ${item.busName} (${item.timeStr})`);
     },
-    [showToast]
+    [showToast, syncSchedulesIfAdmin]
   );
 
   const handleUpdateBus = useCallback(
@@ -514,11 +712,12 @@ export default function App() {
       setSchedules((prev) => {
         const next = prev.map((b) => (b.id === updated.id ? updated : b));
         channelRef.current?.postMessage({ type: 'SCHEDULES_UPDATED', schedules: next });
+        syncSchedulesIfAdmin(next);
         return next;
       });
       showToast(`തിരുത്തി · Updated ${updated.busName} (${updated.timeStr})`);
     },
-    [showToast]
+    [showToast, syncSchedulesIfAdmin]
   );
 
   const handleDeleteBus = useCallback(
@@ -526,11 +725,12 @@ export default function App() {
       setSchedules((prev) => {
         const next = prev.filter((b) => b.id !== id);
         channelRef.current?.postMessage({ type: 'SCHEDULES_UPDATED', schedules: next });
+        syncSchedulesIfAdmin(next);
         return next;
       });
       showToast('ബസ് സമയം നീക്കം ചെയ്തു · Bus timing deleted');
     },
-    [showToast]
+    [showToast, syncSchedulesIfAdmin]
   );
 
   const handleResetDefaults = useCallback(() => {
@@ -539,8 +739,24 @@ export default function App() {
       type: 'SCHEDULES_UPDATED',
       schedules: INITIAL_BUS_SCHEDULES,
     });
+    syncSchedulesIfAdmin(INITIAL_BUS_SCHEDULES);
     showToast('പഴയ സമയപ്പട്ടിക പുനഃസ്ഥാപിച്ചു · Default schedule restored');
-  }, [showToast]);
+  }, [showToast, syncSchedulesIfAdmin]);
+
+  const handleSyncAllSchedulesToCloud = useCallback(async () => {
+    const nextVersion = scheduleVersion + 1;
+    await publishSchedulesToCloud(schedules, nextVersion);
+    setScheduleVersion(nextVersion);
+  }, [schedules, scheduleVersion]);
+
+  const handlePublishReleaseConfig = useCallback(
+    async (config: AppReleaseConfig) => {
+      await publishReleaseConfigToCloud(config);
+      setReleaseConfig(config);
+      showToast('പുതിയ അപ്‌ഡേറ്റ് എല്ലാവരിലേക്കും അയച്ചു · Update Published');
+    },
+    [showToast]
+  );
 
   const handleTapHint = useCallback(
     (remaining: number | null) => {
@@ -549,6 +765,23 @@ export default function App() {
       }
     },
     [showToast]
+  );
+
+  // Determine whether a Web update or Kodular APK update should be displayed
+  const cloudWebVer = releaseConfig?.webVersion ?? CURRENT_WEB_VERSION;
+  const newestWebVersion =
+    compareSemver(cloudWebVer, serverWebVersion) >= 0 ? cloudWebVer : serverWebVersion;
+  const hasWebUpdate =
+    compareSemver(newestWebVersion, CURRENT_WEB_VERSION) > 0 &&
+    dismissedWebVersion !== newestWebVersion;
+
+  const hasKodularUpdate = Boolean(
+    releaseConfig &&
+      releaseConfig.apkDownloadUrl.startsWith('https://') &&
+      (kodularEnv.installedVersionCode !== null
+        ? releaseConfig.kodularVersionCode > kodularEnv.installedVersionCode
+        : releaseConfig.kodularVersionCode > 1) &&
+      (releaseConfig.isMandatory || dismissedKodularCode !== releaseConfig.kodularVersionCode)
   );
 
   return (
@@ -572,6 +805,27 @@ export default function App() {
       />
 
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-24 md:pb-12">
+        <UpdatePromptBanner
+          hasWebUpdate={hasWebUpdate}
+          latestWebVersion={newestWebVersion}
+          hasKodularUpdate={hasKodularUpdate}
+          releaseConfig={releaseConfig}
+          kodularEnv={kodularEnv}
+          onDismissWeb={() => setDismissedWebVersion(newestWebVersion)}
+          onDismissKodular={() => {
+            if (!releaseConfig) return;
+            setDismissedKodularCode(releaseConfig.kodularVersionCode);
+            try {
+              localStorage.setItem(
+                STORAGE_KEYS.DISMISSED_APK,
+                String(releaseConfig.kodularVersionCode)
+              );
+            } catch {
+              // Ignore
+            }
+          }}
+        />
+
         {activeTab === 'home' && (
           <HomeView
             schedules={schedules}
@@ -611,6 +865,7 @@ export default function App() {
           <LiveMapView
             schedules={schedules}
             reports={reports}
+            cloudLiveRides={cloudLiveRides}
             selectedBusId={selectedBusId}
             onSelectBusId={setSelectedBusId}
             sharedRide={sharedRide}
@@ -625,7 +880,7 @@ export default function App() {
       <footer className="relative z-10 hidden md:block bg-[#FAF6EE] dark:bg-[#080908] border-t border-[#E5DBC8] dark:border-[#1B1E1C] py-5 px-6 text-xs text-stone-600 dark:text-zinc-400">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
           <span>നാട്ടുബസ് · വള്ളിക്കുന്ന് പഞ്ചായത്ത് ബസ് സമയം</span>
-          <span>10 Routes · {schedules.length} Scheduled Trips</span>
+          <span>10 Routes · {schedules.length} Scheduled Trips · v{CURRENT_WEB_VERSION}</span>
         </div>
       </footer>
 
@@ -657,6 +912,14 @@ export default function App() {
         onUpdateBus={handleUpdateBus}
         onDeleteBus={handleDeleteBus}
         onResetDefaults={handleResetDefaults}
+        adminUser={adminUser}
+        onSignInAdmin={async () => {
+          await signInAdminWithGoogle();
+        }}
+        onSignOutAdmin={signOutAdmin}
+        onSyncAllSchedulesToCloud={handleSyncAllSchedulesToCloud}
+        releaseConfig={releaseConfig}
+        onPublishReleaseConfig={handlePublishReleaseConfig}
       />
     </div>
   );

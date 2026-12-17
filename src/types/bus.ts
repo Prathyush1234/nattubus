@@ -94,3 +94,26 @@ export interface AdjustedBusTiming {
   matchesRouteStop: boolean;
   stopLabelMl: string;
 }
+
+export interface AppReleaseConfig {
+  webVersion: string;
+  kodularVersionCode: number;
+  kodularVersionName: string;
+  apkDownloadUrl: string;
+  releaseNotesMl: string;
+  releaseNotesEn: string;
+  isMandatory: boolean;
+  updatedAtMs?: number;
+}
+
+export interface CloudLiveRide {
+  busId: string;
+  busName: string;
+  routeId: RouteId;
+  lat: number;
+  lng: number;
+  isSimulated: boolean;
+  active: boolean;
+  updatedAtMs: number;
+}
+

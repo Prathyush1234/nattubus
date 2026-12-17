@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'prathyushkmohan@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRouteId(routeId) {
+      return routeId is string && routeId in [
+        'kottakkadavu',
+        'chemmad',
+        'university',
+        'feroke_mookkathukadavu',
+        'athani',
+        'kondotty_pallikkal',
+        'feroke_ramanattukara',
+        'kozhikode',
+        'parappanangadi',
+        'kadalundi'
+      ];
+    }
+
+    function isValidScheduleBundle(data) {
+      return data.keys().hasAll(['items', 'version', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['items', 'version', 'updatedAt', 'updatedBy'])
+        && data.items is list
+        && data.items.size() <= 300
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.version is int
+        && data.version >= 1
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidReleaseConfig(data) {
+      return data.keys().hasAll([
+          'webVersion',
+          'kodularVersionCode',
+          'kodularVersionName',
+          'apkDownloadUrl',
+          'releaseNotesMl',
+          'releaseNotesEn',
+          'isMandatory',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'webVersion',
+          'kodularVersionCode',
+          'kodularVersionName',
+          'apkDownloadUrl',
+          'releaseNotesMl',
+          'releaseNotesEn',
+          'isMandatory',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.webVersion is string
+        && data.webVersion.size() >= 1
+        && data.webVersion.size() <= 32
+        && data.webVersion.matches('^[0-9]+\\.[0-9]+\\.[0-9]+$')
+        && data.kodularVersionCode is int
+        && data.kodularVersionCode >= 1
+        && data.kodularVersionName is string
+        && data.kodularVersionName.size() >= 1
+        && data.kodularVersionName.size() <= 32
+        && data.apkDownloadUrl is string
+        && data.apkDownloadUrl.size() <= 500
+        && (data.apkDownloadUrl == '' || data.apkDownloadUrl.matches('^https://.*$'))
+        && data.releaseNotesMl is string
+        && data.releaseNotesMl.size() <= 300
+        && data.releaseNotesEn is string
+        && data.releaseNotesEn.size() <= 300
+        && data.isMandatory is bool
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['busId', 'busName', 'routeId', 'status', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly([
+          'busId',
+          'busName',
+          'routeId',
+          'status',
+          'timestamp',
+          'reporterLat',
+          'reporterLng',
+          'isSimulatedGps',
+          'createdAt'
+        ])
+        && isValidId(data.busId)
+        && data.busName is string
+        && data.busName.size() >= 1
+        && data.busName.size() <= 80
+        && isValidRouteId(data.routeId)
+        && data.status is string
+        && data.status in ['on_time', 'late_5', 'late_10', 'passed', 'cancelled']
+        && data.timestamp is int
+        && data.timestamp > 0
+        && (!('reporterLat' in data) || (data.reporterLat is number && data.reporterLat >= 8.0 && data.reporterLat <= 13.0))
+        && (!('reporterLng' in data) || (data.reporterLng is number && data.reporterLng >= 74.0 && data.reporterLng <= 78.0))
+        && (!('isSimulatedGps' in data) || data.isSimulatedGps is bool)
+        && data.createdAt == request.time;
+    }
+
+    function isValidLiveRide(busId, data) {
+      return data.keys().hasAll(['busId', 'busName', 'routeId', 'lat', 'lng', 'isSimulated', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['busId', 'busName', 'routeId', 'lat', 'lng', 'isSimulated', 'active', 'updatedAt'])
+        && isValidId(data.busId)
+        && data.busId == busId
+        && data.busName is string
+        && data.busName.size() >= 1
+        && data.busName.size() <= 80
+        && isValidRouteId(data.routeId)
+        && data.lat is number
+        && data.lat >= 8.0 && data.lat <= 13.0
+        && data.lng is number
+        && data.lng >= 74.0 && data.lng <= 78.0
+        && data.isSimulated is bool
+        && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    // Connection test document (read-only)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Master schedules & app/Kodular release config (public read, admin-only write)
+    match /app_config/schedules {
+      allow get: if true;
+      allow create: if isAdmin() && isValidScheduleBundle(incoming());
+      allow update: if isAdmin()
+        && isValidScheduleBundle(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'version', 'updatedAt', 'updatedBy']);
+      allow delete: if isAdmin();
+    }
+
+    match /app_config/release {
+      allow get: if true;
+      allow create: if isAdmin() && isValidReleaseConfig(incoming());
+      allow update: if isAdmin()
+        && isValidReleaseConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'webVersion',
+          'kodularVersionCode',
+          'kodularVersionName',
+          'apkDownloadUrl',
+          'releaseNotesMl',
+          'releaseNotesEn',
+          'isMandatory',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Crowdsourced passenger bus reports (zero PII, strictly validated public create)
+    match /reports/{reportId} {
+      allow list: if resource.data.timestamp is int;
+      allow get: if isValidId(reportId);
+      allow create: if isValidId(reportId) && isValidReport(incoming());
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // Live shared rides (zero PII, strictly validated public create/update per busId)
+    match /live_rides/{busId} {
+      allow list: if resource.data.active is bool;
+      allow get: if isValidId(busId);
+      allow create: if isValidId(busId) && isValidLiveRide(busId, incoming());
+      allow update: if isValidId(busId)
+        && isValidLiveRide(busId, incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'busName',
+          'routeId',
+          'lat',
+          'lng',
+          'isSimulated',
+          'active',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Admin directory (strictly locked)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
