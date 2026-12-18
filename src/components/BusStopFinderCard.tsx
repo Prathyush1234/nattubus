@@ -39,65 +39,81 @@ interface BusStopFinderCardProps {
   secondsRemaining: number;
   onTrackBus: (bus: BusScheduleItem) => void;
   onToggleShareLive: (bus: BusScheduleItem) => void;
+  onSearchActiveChange?: (isActive: boolean) => void;
 }
 
 function normalizeStopText(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function textMatchesQuery(candidate: string, query: string): boolean {
+  const clean = candidate.trim().toLowerCase();
+  return clean.length > 0 && (clean.includes(query) || query.includes(clean));
+}
+
 function routeMatchesQueries(route: RouteInfo, bus: BusScheduleItem, queries: string[]): boolean {
   const cleanQueries = queries.map(normalizeStopText).filter(Boolean);
   if (cleanQueries.length === 0) return true;
 
-  const candidates: string[] = [
-    route.nameMl,
-    route.nameEn,
-    route.shortMl,
-    bus.startPlace ?? '',
-    bus.endPlace ?? '',
-  ];
+  const hasCustomStart = Boolean(bus.startPlace?.trim());
+  const hasCustomEnd = Boolean(bus.endPlace?.trim());
 
-  for (const wp of route.waypoints) {
+  const candidates: string[] = [];
+  if (hasCustomStart && bus.startPlace) {
+    candidates.push(bus.startPlace);
+  }
+  if (hasCustomEnd && bus.endPlace) {
+    candidates.push(bus.endPlace);
+  } else {
+    candidates.push(route.nameMl, route.nameEn, route.shortMl);
+  }
+
+  const startIndex = hasCustomStart ? 1 : 0;
+  const endIndex = hasCustomEnd ? Math.max(startIndex, route.waypoints.length - 1) : route.waypoints.length;
+  for (let i = startIndex; i < endIndex; i++) {
+    const wp = route.waypoints[i];
     if (wp.labelMl) candidates.push(wp.labelMl);
     if (wp.labelEn) candidates.push(wp.labelEn);
   }
 
-  return cleanQueries.some((q) =>
-    candidates.some((c) => {
-      const clean = c.trim().toLowerCase();
-      return clean.length > 0 && (clean.includes(q) || q.includes(clean));
-    })
-  );
+  return cleanQueries.some((q) => candidates.some((c) => textMatchesQuery(c, q)));
 }
 
 function findStopWaypointIndex(route: RouteInfo, bus: BusScheduleItem, queries: string[]): number {
   const cleanQueries = queries.map(normalizeStopText).filter(Boolean);
   if (cleanQueries.length === 0) return -1;
 
+  const hasCustomStart = Boolean(bus.startPlace?.trim());
+  const hasCustomEnd = Boolean(bus.endPlace?.trim());
+
   for (const q of cleanQueries) {
-    if (bus.startPlace && bus.startPlace.toLowerCase().includes(q)) return 0;
-    if (bus.endPlace && bus.endPlace.toLowerCase().includes(q)) {
-      return Math.max(1, route.waypoints.length - 1);
+    if (hasCustomStart && bus.startPlace && textMatchesQuery(bus.startPlace, q)) {
+      return 0;
     }
 
-    for (let i = 0; i < route.waypoints.length; i++) {
+    if (hasCustomEnd && bus.endPlace && textMatchesQuery(bus.endPlace, q)) {
+      return route.waypoints.length;
+    }
+
+    const startIndex = hasCustomStart ? 1 : 0;
+    const endIndex = hasCustomEnd ? Math.max(startIndex, route.waypoints.length - 1) : route.waypoints.length;
+
+    for (let i = startIndex; i < endIndex; i++) {
       const wp = route.waypoints[i];
-      const ml = wp.labelMl?.toLowerCase() ?? '';
-      const en = wp.labelEn?.toLowerCase() ?? '';
-      if (
-        (ml && (ml.includes(q) || q.includes(ml))) ||
-        (en && (en.includes(q) || q.includes(en)))
-      ) {
+      const ml = wp.labelMl ?? '';
+      const en = wp.labelEn ?? '';
+      if ((ml && textMatchesQuery(ml, q)) || (en && textMatchesQuery(en, q))) {
         return i;
       }
     }
 
     if (
-      route.nameMl.toLowerCase().includes(q) ||
-      route.nameEn.toLowerCase().includes(q) ||
-      route.shortMl.toLowerCase().includes(q)
+      !hasCustomEnd &&
+      (textMatchesQuery(route.nameMl, q) ||
+        textMatchesQuery(route.nameEn, q) ||
+        textMatchesQuery(route.shortMl, q))
     ) {
-      return Math.max(1, route.waypoints.length - 1);
+      return route.waypoints.length;
     }
   }
 
@@ -120,6 +136,7 @@ export function BusStopFinderCard({
   secondsRemaining,
   onTrackBus,
   onToggleShareLive,
+  onSearchActiveChange,
 }: BusStopFinderCardProps) {
   const [fromStop, setFromStop] = useState('');
   const [toStop, setToStop] = useState('');
@@ -129,6 +146,10 @@ export function BusStopFinderCard({
   );
   const [validationNotice, setValidationNotice] = useState<string | null>(null);
   const pickerBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    onSearchActiveChange?.(Boolean(submittedSearch));
+  }, [submittedSearch, onSearchActiveChange]);
 
   useEffect(() => {
     if (!activeField) return;
@@ -228,7 +249,7 @@ export function BusStopFinderCard({
         if (fromQueries.length > 0 && toQueries.length > 0) {
           const fromIdx = findStopWaypointIndex(route, bus, fromQueries);
           const toIdx = findStopWaypointIndex(route, bus, toQueries);
-          if (fromIdx !== -1 && toIdx !== -1 && fromIdx === toIdx) {
+          if (fromIdx !== -1 && toIdx !== -1 && fromIdx >= toIdx) {
             return false;
           }
         }
@@ -575,7 +596,13 @@ export function BusStopFinderCard({
 
             <button
               type="button"
-              onClick={() => setSubmittedSearch(null)}
+              onClick={() => {
+                setFromStop('');
+                setToStop('');
+                setSubmittedSearch(null);
+                setValidationNotice(null);
+                setActiveField(null);
+              }}
               className="min-h-[36px] px-3 py-1 rounded-xl bg-[#F3ECE0] dark:bg-[#1B271F] hover:bg-[#EAE0CE] dark:hover:bg-[#233228] text-xs font-semibold text-stone-700 dark:text-zinc-300 inline-flex items-center gap-1 transition-colors"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
