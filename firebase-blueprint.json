@@ -26,6 +26,32 @@
       },
       "required": ["items", "version", "updatedAt", "updatedBy"]
     },
+    "BusStopsBundle": {
+      "title": "BusStopsBundle",
+      "description": "Admin-managed list of selectable bus stops for the From/To Bus Stop finder.",
+      "type": "object",
+      "properties": {
+        "stops": {
+          "type": "array",
+          "description": "Array of admin-configured bus stops (bounded to max 200 stops)."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Monotonically increasing bus stops revision number."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last bus stops update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who updated the bus stops."
+        }
+      },
+      "required": ["stops", "version", "updatedAt", "updatedBy"]
+    },
     "AppReleaseConfig": {
       "title": "AppReleaseConfig",
       "description": "Published web app version and Kodular Android APK release metadata.",
@@ -311,6 +337,10 @@
     "/app_config/schedules": {
       "schema": { "$ref": "#/entities/ScheduleBundle" },
       "description": "Singleton document containing the live master bus timetable."
+    },
+    "/app_config/bus_stops": {
+      "schema": { "$ref": "#/entities/BusStopsBundle" },
+      "description": "Singleton document containing the admin-managed list of selectable bus stops."
     },
     "/app_config/release": {
       "schema": { "$ref": "#/entities/AppReleaseConfig" },

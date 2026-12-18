@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  MapPin,
   MessageCircle,
   Pencil,
   Plus,
@@ -29,7 +30,7 @@ import {
 } from '../constants/version';
 import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import { auth, formatFirebaseAuthError, sendAdminVerificationEmail } from '../firebase';
-import { AppReleaseConfig, BusScheduleItem, RouteId } from '../types/bus';
+import { AdminBusStopItem, AppReleaseConfig, BusScheduleItem, RouteId } from '../types/bus';
 import { fetchLatestGithubUpdate, normalizeGithubRepo } from '../utils/githubUpdates';
 import { formatTime12hFrom24h, formatTime12hTo24h } from '../utils/time';
 
@@ -41,6 +42,9 @@ interface AdminModalProps {
   onUpdateBus: (item: BusScheduleItem) => void;
   onDeleteBus: (id: string) => void;
   onResetDefaults: () => void;
+  adminBusStops: AdminBusStopItem[];
+  onAddBusStop: (stop: Omit<AdminBusStopItem, 'id'>) => void;
+  onDeleteBusStop: (id: string) => void;
   adminUser: User | null;
   onSignInAdmin: () => Promise<void>;
   onSignInWithEmail: (email: string, password: string) => Promise<void>;
@@ -78,6 +82,9 @@ export function AdminModal({
   onUpdateBus,
   onDeleteBus,
   onResetDefaults,
+  adminBusStops,
+  onAddBusStop,
+  onDeleteBusStop,
   adminUser,
   onSignInAdmin,
   onSignInWithEmail,
@@ -91,7 +98,9 @@ export function AdminModal({
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
-  const [adminSection, setAdminSection] = useState<'schedules' | 'updates'>('schedules');
+  const [adminSection, setAdminSection] = useState<'schedules' | 'stops' | 'updates'>('schedules');
+  const [newStopNameMl, setNewStopNameMl] = useState('');
+  const [newStopNameEn, setNewStopNameEn] = useState('');
   const [isBusyCloud, setIsBusyCloud] = useState(false);
   const [cloudStatusMsg, setCloudStatusMsg] = useState<string | null>(null);
   const [loginEmail, setLoginEmail] = useState('');
@@ -351,24 +360,36 @@ export function AdminModal({
           </form>
         ) : (
           <>
-            {/* Pinned Section Switcher: Bus Timings vs App/Kodular Updates & WhatsApp */}
+            {/* Pinned Section Switcher: Bus Timings vs Bus Stops vs App Updates */}
             <div className="px-4 sm:px-6 py-2.5 border-b border-stone-200 dark:border-zinc-800 bg-stone-50/70 dark:bg-zinc-950/60 shrink-0">
               <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-stone-200/70 dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800">
                 <button
                   type="button"
                   onClick={() => setAdminSection('schedules')}
-                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors truncate ${
+                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors truncate ${
                     adminSection === 'schedules'
                       ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
                       : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  ബസ് സമയം · Bus Timings
+                  ബസ് സമയം · Timings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminSection('stops')}
+                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors truncate ${
+                    adminSection === 'stops'
+                      ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
+                      : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">ബസ് സ്റ്റോപ്പ് ({adminBusStops.length})</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setAdminSection('updates')}
-                  className={`flex-1 min-h-[40px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  className={`flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     adminSection === 'updates'
                       ? 'bg-white dark:bg-zinc-800 text-stone-900 dark:text-zinc-100 shadow-xs'
                       : 'text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-200'
@@ -986,6 +1007,128 @@ export function AdminModal({
               </ul>
             </div>
               </>
+            ) : adminSection === 'stops' ? (
+              <div className="space-y-5">
+                {/* Admin-only Bus Stops Manager (controls From / To Bus Stop dropdown) */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const cleanMl = newStopNameMl.trim();
+                    if (!cleanMl) return;
+                    const cleanEn = newStopNameEn.trim();
+                    onAddBusStop({
+                      nameMl: cleanMl,
+                      nameEn: cleanEn || undefined,
+                    });
+                    setNewStopNameMl('');
+                    setNewStopNameEn('');
+                  }}
+                  className="rounded-2xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-4 space-y-3"
+                >
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-stone-900 dark:text-zinc-100 flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                      <span>ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക · Manage Bus Stops</span>
+                    </h3>
+                    <p className="text-xs text-stone-500 dark:text-zinc-400 leading-relaxed">
+                      ഹോം പേജിലെ &ldquo;എവിടെ നിന്ന് / എവിടേക്ക് (From / To Bus Stop)&rdquo; സെലക്റ്റിൽ ഇവിടെ ചേർക്കുന്ന സ്ഥലങ്ങൾ മാത്രമാണ് കാണിക്കുക.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        ബസ് സ്റ്റോപ്പിന്റെ പേര് * · Bus Stop Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={newStopNameMl}
+                        onChange={(e) => setNewStopNameMl(e.target.value)}
+                        placeholder="ഉദാ: കോട്ടക്കടവ് / അരിയല്ലൂർ"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
+                        ഇംഗ്ലീഷ് പേര് (ഓപ്ഷണൽ) · English Name
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={newStopNameEn}
+                        onChange={(e) => setNewStopNameEn(e.target.value)}
+                        placeholder="ഉദാ: Kottakkadavu"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span>സ്റ്റോപ്പ് ചേർക്കുക · Add Bus Stop</span>
+                  </button>
+                </form>
+
+                {/* List of Admin Bus Stops */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs sm:text-sm font-bold text-stone-800 dark:text-zinc-200">
+                      ചേർത്ത ബസ് സ്റ്റോപ്പുകൾ · Saved Bus Stops ({adminBusStops.length})
+                    </h4>
+                  </div>
+
+                  {adminBusStops.length > 0 ? (
+                    <ul className="divide-y divide-stone-100 dark:divide-zinc-800 border border-stone-200 dark:border-zinc-800 rounded-2xl overflow-hidden">
+                      {adminBusStops.map((stop) => (
+                        <li
+                          key={stop.id}
+                          className="px-4 py-3 bg-white dark:bg-zinc-900 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <MapPin
+                              className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-stone-900 dark:text-zinc-100 truncate">
+                                {stop.nameMl}
+                              </div>
+                              {stop.nameEn && stop.nameEn !== stop.nameMl && (
+                                <div className="text-xs text-stone-500 dark:text-zinc-400 truncate">
+                                  {stop.nameEn}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => onDeleteBusStop(stop.id)}
+                            aria-label={`Delete bus stop ${stop.nameMl}`}
+                            className="min-h-[44px] min-w-[44px] rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center justify-center transition-colors shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-stone-300 dark:border-zinc-700 p-6 text-center space-y-1">
+                      <p className="text-sm font-semibold text-stone-700 dark:text-zinc-300">
+                        ഇതുവരെ ബസ് സ്റ്റോപ്പുകൾ ചേർത്തിട്ടില്ല · No bus stops added yet
+                      </p>
+                      <p className="text-xs text-stone-500 dark:text-zinc-400">
+                        മുകളിലെ ഫോമിലൂടെ കോട്ടക്കടവ്, അരിയല്ലൂർ തുടങ്ങിയ ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="space-y-5">
                 {/* Admin WhatsApp Number Configuration */}

@@ -16,6 +16,7 @@ import {
   isLiveBusFresh,
 } from '../services/liveBusTracking';
 import {
+  AdminBusStopItem,
   AutoRideTelemetry,
   BusScheduleItem,
   CrowdsourcedReport,
@@ -36,10 +37,12 @@ import {
 } from '../utils/time';
 import { ActiveRideTrackerCard } from './ActiveRideTrackerCard';
 import { BusCard } from './BusCard';
+import { BusStopFinderCard } from './BusStopFinderCard';
 import { LocationBar } from './LocationBar';
 
 interface HomeViewProps {
   schedules: BusScheduleItem[];
+  adminBusStops: AdminBusStopItem[];
   reports: CrowdsourcedReport[];
   liveBusesMap: Map<string, LiveBusRecord>;
   sharedRide: SharedRideState;
@@ -63,6 +66,7 @@ interface HomeViewProps {
 
 export function HomeView({
   schedules,
+  adminBusStops,
   reports,
   liveBusesMap,
   sharedRide,
@@ -239,6 +243,25 @@ export function HomeView({
         userLocation={userLocation}
         onDetectGps={onDetectGps}
         onSelectStop={onSelectStop}
+      />
+
+      {/* From / To Bus Stop Finder */}
+      <BusStopFinderCard
+        schedules={schedules}
+        adminBusStops={adminBusStops}
+        latestReportByBus={latestReportByBus}
+        liveBusesMap={liveBusesMap}
+        sharedRide={sharedRide}
+        isWaitingForFix={isWaitingForFix}
+        liveSharingError={liveSharingError}
+        liveErrorBusId={liveErrorBusId}
+        userLocation={userLocation}
+        isCustomLocation={isCustomLocation}
+        nowMs={nowMs}
+        currentMinutes={currentMinutes}
+        secondsRemaining={secondsRemaining}
+        onTrackBus={onTrackBus}
+        onToggleShareLive={onToggleShareLive}
       />
 
       {/* Automatic / Live On-Board Bus Time & Status Tracker */}

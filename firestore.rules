@@ -62,6 +62,20 @@ service cloud.firestore {
         && data.updatedBy == request.auth.uid;
     }
 
+    function isValidBusStopsBundle(data) {
+      return data.keys().hasAll(['stops', 'version', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['stops', 'version', 'updatedAt', 'updatedBy'])
+        && data.stops is list
+        && data.stops.size() <= 200
+        && (data.stops.size() == 0 || data.stops[0] is map)
+        && data.version is int
+        && data.version >= 1
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
     function isValidReleaseConfig(data) {
       return data.keys().hasAll([
           'webVersion',
@@ -238,6 +252,15 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidScheduleBundle(incoming())
         && incoming().diff(existing()).affectedKeys().hasOnly(['items', 'version', 'updatedAt', 'updatedBy']);
+      allow delete: if isAdmin();
+    }
+
+    match /app_config/bus_stops {
+      allow get: if true;
+      allow create: if isAdmin() && isValidBusStopsBundle(incoming());
+      allow update: if isAdmin()
+        && isValidBusStopsBundle(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['stops', 'version', 'updatedAt', 'updatedBy']);
       allow delete: if isAdmin();
     }
 

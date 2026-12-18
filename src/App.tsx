@@ -18,11 +18,13 @@ import { HUB_COORDS, INITIAL_BUS_SCHEDULES, ROUTE_MAP } from './data/busSchedule
 import {
   addReportToCloud,
   auth,
+  publishBusStopsToCloud,
   publishReleaseConfigToCloud,
   publishSchedulesToCloud,
   signInAdminWithEmail,
   signInAdminWithGoogle,
   signOutAdmin,
+  subscribeBusStops,
   subscribeLiveRides,
   subscribeReleaseConfig,
   subscribeReports,
@@ -30,6 +32,7 @@ import {
 } from './firebase';
 import { subscribeToLiveBuses, useLiveBusSharing } from './services/liveBusTracking';
 import {
+  AdminBusStopItem,
   AppReleaseConfig,
   AutoRideTelemetry,
   BusScheduleItem,
@@ -60,6 +63,7 @@ import { getMinutesFromDate, STATUS_META } from './utils/time';
 
 const STORAGE_KEYS = {
   SCHEDULES: 'nattubus_schedules_v1',
+  BUS_STOPS: 'nattubus_bus_stops_v1',
   REPORTS: 'nattubus_reports_v1',
   THEME: 'nattubus_theme_v1',
   LOCATION: 'nattubus_location_v1',
@@ -79,6 +83,24 @@ function loadInitialSchedules(): BusScheduleItem[] {
     // Fallback to built-in schedule
   }
   return INITIAL_BUS_SCHEDULES;
+}
+
+function loadInitialBusStops(): AdminBusStopItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.BUS_STOPS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (s): s is AdminBusStopItem =>
+            Boolean(s && typeof s.id === 'string' && typeof s.nameMl === 'string' && s.nameMl.trim())
+        );
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return [];
 }
 
 function loadInitialReports(): CrowdsourcedReport[] {
@@ -141,6 +163,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [isDark, setIsDark] = useState<boolean>(loadInitialTheme);
   const [schedules, setSchedules] = useState<BusScheduleItem[]>(loadInitialSchedules);
+  const [adminBusStops, setAdminBusStops] = useState<AdminBusStopItem[]>(loadInitialBusStops);
   const [reports, setReports] = useState<CrowdsourcedReport[]>(loadInitialReports);
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -168,6 +191,7 @@ export default function App() {
     }
   });
   const [scheduleVersion, setScheduleVersion] = useState<number>(1);
+  const [busStopsVersion, setBusStopsVersion] = useState<number>(1);
   const [releaseConfig, setReleaseConfig] = useState<AppReleaseConfig | null>(null);
   const [githubUpdate, setGithubUpdate] = useState<GithubUpdateInfo | null>(null);
   const [cloudLiveRides, setCloudLiveRides] = useState<CloudLiveRide[]>([]);
@@ -292,6 +316,15 @@ export default function App() {
     }
   }, [schedules]);
 
+  // Persist admin bus stops
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.BUS_STOPS, JSON.stringify(adminBusStops));
+    } catch {
+      // Ignore
+    }
+  }, [adminBusStops]);
+
   // Persist reports
   useEffect(() => {
     try {
@@ -334,6 +367,8 @@ export default function App() {
         });
       } else if (event.data?.type === 'SCHEDULES_UPDATED' && Array.isArray(event.data.schedules)) {
         setSchedules(event.data.schedules);
+      } else if (event.data?.type === 'BUS_STOPS_UPDATED' && Array.isArray(event.data.stops)) {
+        setAdminBusStops(event.data.stops);
       }
     };
     return () => {
@@ -342,7 +377,7 @@ export default function App() {
     };
   }, []);
 
-  // Firebase Auth & Real-time Firestore Subscriptions (schedules, reports, live rides, release updates)
+  // Firebase Auth & Real-time Firestore Subscriptions (schedules, bus stops, reports, live rides, release updates)
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       setAdminUser(user);
@@ -354,6 +389,14 @@ export default function App() {
         setScheduleVersion(version);
       },
       (err) => console.warn('Schedules subscription note:', err)
+    );
+
+    const unsubBusStops = subscribeBusStops(
+      (cloudStops, version) => {
+        setAdminBusStops(cloudStops);
+        setBusStopsVersion(version);
+      },
+      (err) => console.warn('Bus stops subscription note:', err)
     );
 
     const unsubRelease = subscribeReleaseConfig(
@@ -396,6 +439,7 @@ export default function App() {
     return () => {
       unsubAuth();
       unsubSchedules();
+      unsubBusStops();
       unsubRelease();
       unsubReports();
       unsubRides();
@@ -846,11 +890,64 @@ export default function App() {
     showToast('പഴയ സമയപ്പട്ടിക പുനഃസ്ഥാപിച്ചു · Default schedule restored');
   }, [showToast, syncSchedulesIfAdmin]);
 
+  const syncBusStopsIfAdmin = useCallback(
+    (nextStops: AdminBusStopItem[]) => {
+      if (!isAuthorizedAdmin) return;
+      const nextVersion = busStopsVersion + 1;
+      setBusStopsVersion(nextVersion);
+      void publishBusStopsToCloud(nextStops, nextVersion)
+        .then(() => {
+          showToast('ബസ് സ്റ്റോപ്പുകൾ എല്ലാവരിലേക്കും സിങ്ക് ചെയ്തു · Synced');
+        })
+        .catch(() => {});
+    },
+    [isAuthorizedAdmin, busStopsVersion, showToast]
+  );
+
+  const handleAddBusStop = useCallback(
+    (stop: Omit<AdminBusStopItem, 'id'>) => {
+      const cleanMl = stop.nameMl.trim();
+      if (!cleanMl) return;
+      const newStop: AdminBusStopItem = {
+        id: `stop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        nameMl: cleanMl,
+        nameEn: stop.nameEn?.trim() || undefined,
+      };
+      setAdminBusStops((prev) => {
+        if (prev.some((s) => s.nameMl.trim().toLowerCase() === cleanMl.toLowerCase())) {
+          return prev;
+        }
+        const next = [...prev, newStop];
+        channelRef.current?.postMessage({ type: 'BUS_STOPS_UPDATED', stops: next });
+        syncBusStopsIfAdmin(next);
+        return next;
+      });
+      showToast(`ബസ് സ്റ്റോപ്പ് ചേർത്തു · Added ${cleanMl}`);
+    },
+    [showToast, syncBusStopsIfAdmin]
+  );
+
+  const handleDeleteBusStop = useCallback(
+    (id: string) => {
+      setAdminBusStops((prev) => {
+        const next = prev.filter((s) => s.id !== id);
+        channelRef.current?.postMessage({ type: 'BUS_STOPS_UPDATED', stops: next });
+        syncBusStopsIfAdmin(next);
+        return next;
+      });
+      showToast('ബസ് സ്റ്റോപ്പ് നീക്കം ചെയ്തു · Bus stop removed');
+    },
+    [showToast, syncBusStopsIfAdmin]
+  );
+
   const handleSyncAllSchedulesToCloud = useCallback(async () => {
     const nextVersion = scheduleVersion + 1;
+    const nextStopsVersion = busStopsVersion + 1;
     await publishSchedulesToCloud(schedules, nextVersion);
+    await publishBusStopsToCloud(adminBusStops, nextStopsVersion);
     setScheduleVersion(nextVersion);
-  }, [schedules, scheduleVersion]);
+    setBusStopsVersion(nextStopsVersion);
+  }, [schedules, scheduleVersion, adminBusStops, busStopsVersion]);
 
   const handlePublishReleaseConfig = useCallback(
     async (config: AppReleaseConfig) => {
@@ -1007,6 +1104,7 @@ export default function App() {
         {activeTab === 'home' && (
           <HomeView
             schedules={schedules}
+            adminBusStops={adminBusStops}
             reports={reports}
             liveBusesMap={liveBusesMap}
             sharedRide={sharedRide}
@@ -1114,6 +1212,9 @@ export default function App() {
         onUpdateBus={handleUpdateBus}
         onDeleteBus={handleDeleteBus}
         onResetDefaults={handleResetDefaults}
+        adminBusStops={adminBusStops}
+        onAddBusStop={handleAddBusStop}
+        onDeleteBusStop={handleDeleteBusStop}
         adminUser={adminUser}
         onSignInAdmin={async () => {
           await signInAdminWithGoogle();

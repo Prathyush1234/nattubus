@@ -27,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import {
+  AdminBusStopItem,
   AppReleaseConfig,
   BusScheduleItem,
   CloudLiveRide,
@@ -230,6 +231,77 @@ export async function publishSchedulesToCloud(
   try {
     await setDoc(doc(db, 'app_config', 'schedules'), {
       items: items.slice(0, 300).map(sanitizeScheduleItem),
+      version: Math.max(1, Math.floor(version)),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function sanitizeBusStopItem(item: AdminBusStopItem): Record<string, string> {
+  const clean: Record<string, string> = {
+    id: item.id.slice(0, 64),
+    nameMl: item.nameMl.trim().slice(0, 80),
+  };
+  if (item.nameEn && item.nameEn.trim()) {
+    clean.nameEn = item.nameEn.trim().slice(0, 80);
+  }
+  return clean;
+}
+
+export function subscribeBusStops(
+  onUpdate: (stops: AdminBusStopItem[], version: number) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'app_config/bus_stops';
+  return onSnapshot(
+    doc(db, 'app_config', 'bus_stops'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      if (Array.isArray(data?.stops)) {
+        const cleanStops: AdminBusStopItem[] = data.stops
+          .filter(
+            (s): s is Record<string, unknown> =>
+              Boolean(s && typeof s === 'object' && typeof (s as { nameMl?: unknown }).nameMl === 'string')
+          )
+          .map((s, idx) => ({
+            id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `stop-${idx}`,
+            nameMl: String(s.nameMl).trim(),
+            nameEn: typeof s.nameEn === 'string' && s.nameEn.trim() ? s.nameEn.trim() : undefined,
+          }))
+          .filter((s) => s.nameMl.length > 0);
+
+        onUpdate(cleanStops, typeof data.version === 'number' ? data.version : 1);
+      }
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
+}
+
+export async function publishBusStopsToCloud(
+  stops: AdminBusStopItem[],
+  version: number
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Admin sign-in required to publish bus stops');
+  }
+  const path = 'app_config/bus_stops';
+  try {
+    await setDoc(doc(db, 'app_config', 'bus_stops'), {
+      stops: stops
+        .filter((s) => s.nameMl.trim().length > 0)
+        .slice(0, 200)
+        .map(sanitizeBusStopItem),
       version: Math.max(1, Math.floor(version)),
       updatedAt: serverTimestamp(),
       updatedBy: uid,

@@ -79,6 +79,12 @@ export interface LocalStopOption {
   lng: number;
 }
 
+export interface AdminBusStopItem {
+  id: string;
+  nameMl: string;
+  nameEn?: string;
+}
+
 export interface UserLocationState {
   mode: LocationMode;
   stopId: string | null;
