@@ -20,6 +20,7 @@ import {
   auth,
   publishReleaseConfigToCloud,
   publishSchedulesToCloud,
+  signInAdminWithEmail,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeLiveRides,
@@ -1116,6 +1117,9 @@ export default function App() {
         adminUser={adminUser}
         onSignInAdmin={async () => {
           await signInAdminWithGoogle();
+        }}
+        onSignInWithEmail={async (email, password) => {
+          await signInAdminWithEmail(email, password);
         }}
         onSignOutAdmin={signOutAdmin}
         onSyncAllSchedulesToCloud={handleSyncAllSchedulesToCloud}

@@ -2,6 +2,8 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   User,
@@ -109,6 +111,56 @@ export async function signInAdminWithGoogle(): Promise<User> {
   return result.user;
 }
 
+export async function signInAdminWithEmail(email: string, password: string): Promise<User> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    throw new Error('ഇമെയിലും പാസ്‌വേഡും നൽകുക · Please enter both email and password.');
+  }
+  const result = await signInWithEmailAndPassword(auth, cleanEmail, password);
+  return result.user;
+}
+
+export async function sendAdminVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('ആദ്യം സൈൻ-ഇൻ ചെയ്യുക · Please sign in first.');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'തെറ്റായ ഇമെയിൽ അല്ലെങ്കിൽ പാസ്‌വേഡ് · Invalid email or password.';
+    case 'auth/invalid-email':
+      return 'ശരിയായ ഇമെയിൽ വിലാസം നൽകുക · Please enter a valid email address.';
+    case 'auth/too-many-requests':
+      return 'കൂടുതൽ തവണ ശ്രമിച്ചു — കുറച്ചു കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക · Too many attempts. Please wait and try again.';
+    case 'auth/network-request-failed':
+      return 'നെറ്റ്‌വർക്ക് തകരാർ — ഇന്റർനെറ്റ് കണക്ഷൻ പരിശോധിക്കുക · Network error. Please check your connection.';
+    case 'auth/operation-not-allowed':
+      return 'Firebase Console-ൽ Email/Password സൈൻ-ഇൻ ഓൺ ആക്കിയിട്ടില്ല · Email/Password sign-in is not enabled in Firebase Console.';
+    case 'auth/user-disabled':
+      return 'ഈ അക്കൗണ്ട് നിർത്തിവച്ചിരിക്കുന്നു · This user account is disabled.';
+    case 'auth/popup-blocked':
+    case 'auth/cancelled-popup-request':
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Google പോപ്പ്-അപ്പ് ബ്ലോക്ക് ചെയ്തു — താഴെയുള്ള Email & Password ഉപയോഗിക്കുക · Google popup blocked. Use Email & Password below.';
+    case 'auth/popup-closed-by-user':
+      return 'Google സൈൻ-ഇൻ റദ്ദാക്കി · Google sign-in was cancelled.';
+    default:
+      return error instanceof Error && error.message
+        ? error.message
+        : 'സൈൻ-ഇൻ പരാജയപ്പെട്ടു · Sign-in failed. Please try again.';
+  }
+}
+
 export async function signOutAdmin(): Promise<void> {
   await signOut(auth);
 }
@@ -172,7 +224,7 @@ export async function publishSchedulesToCloud(
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) {
-    throw new Error('Admin Google sign-in required to publish schedules');
+    throw new Error('Admin sign-in required to publish schedules');
   }
   const path = 'app_config/schedules';
   try {
@@ -249,7 +301,7 @@ export async function publishReleaseConfigToCloud(
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) {
-    throw new Error('Admin Google sign-in required to publish release updates');
+    throw new Error('Admin sign-in required to publish release updates');
   }
   const path = 'app_config/release';
   try {
