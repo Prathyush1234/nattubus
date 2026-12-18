@@ -1,5 +1,5 @@
-import { ArrowUpDown, BusFront, Search, X } from 'lucide-react';
-import { FormEvent, useMemo, useState } from 'react';
+import { ArrowUpDown, BusFront, Check, ChevronDown, Search, X } from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ROUTE_MAP } from '../data/busSchedules';
 import {
   AdminBusStopItem,
@@ -128,6 +128,29 @@ export function BusStopFinderCard({
     null
   );
   const [validationNotice, setValidationNotice] = useState<string | null>(null);
+  const pickerBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!activeField) return;
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      if (pickerBoxRef.current && !pickerBoxRef.current.contains(event.target as Node)) {
+        setActiveField(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActiveField(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeField]);
 
   // ONLY show bus stops configured by Admin in the dropdown list
   const stopOptions: StopOption[] = useMemo(() => {
@@ -156,24 +179,6 @@ export function BusStopFinderCard({
       };
     });
   }, [adminBusStops]);
-
-  const getFilteredSuggestions = (query: string) => {
-    const q = normalizeStopText(query);
-    if (!q) return stopOptions;
-    return stopOptions.filter((opt) =>
-      opt.aliases.some((alias) => alias.toLowerCase().includes(q))
-    );
-  };
-
-  const fromSuggestions = useMemo(
-    () => (activeField === 'from' ? getFilteredSuggestions(fromStop) : []),
-    [activeField, fromStop, stopOptions]
-  );
-
-  const toSuggestions = useMemo(
-    () => (activeField === 'to' ? getFilteredSuggestions(toStop) : []),
-    [activeField, toStop, stopOptions]
-  );
 
   const matchedResults = useMemo(() => {
     if (!submittedSearch) return null;
@@ -274,7 +279,7 @@ export function BusStopFinderCard({
 
     if (!cleanFrom && !cleanTo) {
       setValidationNotice(
-        'ദയവായി ബസ് സ്റ്റോപ്പ് തിരഞ്ഞെടുക്കുക · Please enter From or To Bus Stop'
+        'ദയവായി ബസ് സ്റ്റോപ്പ് തിരഞ്ഞെടുക്കുക · Please select From or To Bus Stop'
       );
       return;
     }
@@ -312,32 +317,41 @@ export function BusStopFinderCard({
         onSubmit={handleFindSubmit}
         className="rounded-3xl bg-white/95 dark:bg-[#131C16] border border-[#E6DDD0] dark:border-[#233228] p-3.5 sm:p-5 shadow-[0_2px_12px_-4px_rgba(68,52,32,0.08)]"
       >
-        <div className="relative rounded-2xl bg-[#FAF6EE]/85 dark:bg-[#0B110D] border border-[#E5DBC8] dark:border-[#1E2621]">
-          {/* From Bus Stop Row */}
+        <div
+          ref={pickerBoxRef}
+          className="relative rounded-2xl bg-[#FAF6EE]/85 dark:bg-[#0B110D] border border-[#E5DBC8] dark:border-[#1E2621]"
+        >
+          {/* From Bus Stop Row (Selection Only) */}
           <div className="relative flex items-center gap-3 px-3.5 py-1.5 min-h-[54px]">
             <div className="w-5 flex flex-col items-center justify-center shrink-0" aria-hidden="true">
               <span className="w-3 h-3 rounded-full border-2 border-stone-500 dark:border-zinc-300" />
             </div>
 
-            <div className="flex-1 min-w-0">
-              <label htmlFor="finder-from-stop" className="sr-only">
-                ബസ് സ്റ്റോപ്പ് (എവിടെ നിന്ന്) · From Bus Stop
-              </label>
-              <input
-                id="finder-from-stop"
-                type="text"
-                value={fromStop}
-                onFocus={() => setActiveField('from')}
-                onBlur={() => setActiveField((prev) => (prev === 'from' ? null : prev))}
-                onChange={(e) => {
-                  setFromStop(e.target.value);
-                  setValidationNotice(null);
-                }}
-                placeholder="ബസ് സ്റ്റോപ്പ് (എവിടെ നിന്ന്) · From Bus Stop"
-                autoComplete="off"
-                className="w-full py-2 pr-2 bg-transparent text-sm sm:text-base font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-500 dark:placeholder:text-zinc-400 focus:outline-none"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveField((prev) => (prev === 'from' ? null : 'from'))}
+              aria-expanded={activeField === 'from'}
+              aria-haspopup="listbox"
+              className="flex-1 min-w-0 min-h-[42px] py-2 pr-2 text-left flex items-center justify-between gap-2 focus:outline-none"
+            >
+              <span
+                className={`text-sm sm:text-base font-medium truncate ${
+                  fromStop
+                    ? 'text-stone-900 dark:text-stone-100'
+                    : 'text-stone-500 dark:text-zinc-400'
+                }`}
+              >
+                {fromStop || 'ബസ് സ്റ്റോപ്പ് (എവിടെ നിന്ന്) · From Bus Stop'}
+              </span>
+              {!fromStop && (
+                <ChevronDown
+                  className={`w-4 h-4 text-stone-400 dark:text-zinc-400 shrink-0 transition-transform ${
+                    activeField === 'from' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
 
             {fromStop && (
               <button
@@ -350,42 +364,49 @@ export function BusStopFinderCard({
               </button>
             )}
 
-            {/* Suggestions Dropdown for From Bus Stop (Admin-configured only) */}
+            {/* Selection List for From Bus Stop (Admin-configured only) */}
             {activeField === 'from' && (
               <ul
                 role="listbox"
-                aria-label="From Bus Stop suggestions"
-                className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#131C16] border border-[#E5DBC8] dark:border-[#233228] shadow-xl divide-y divide-stone-100 dark:divide-zinc-800/70"
+                aria-label="Select From Bus Stop"
+                className="absolute left-0 right-0 top-full mt-1 z-30 max-h-60 overflow-y-auto rounded-2xl bg-white dark:bg-[#131C16] border border-[#E5DBC8] dark:border-[#233228] shadow-xl divide-y divide-stone-100 dark:divide-zinc-800/70"
               >
-                {fromSuggestions.length > 0 ? (
-                  fromSuggestions.map((opt) => (
-                    <li key={`from-${opt.id}`}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setFromStop(opt.labelMl);
-                          setActiveField(null);
-                          setValidationNotice(null);
-                        }}
-                        className="w-full px-4 py-2.5 text-left hover:bg-[#FAF6EE] dark:hover:bg-[#1B271F] flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
-                          {opt.labelMl}
-                        </span>
-                        {opt.labelEn !== opt.labelMl && (
-                          <span className="text-xs text-stone-500 dark:text-zinc-400 shrink-0">
-                            {opt.labelEn}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))
+                {stopOptions.length > 0 ? (
+                  stopOptions.map((opt) => {
+                    const isSelected = fromStop === opt.labelMl;
+                    return (
+                      <li key={`from-${opt.id}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFromStop(opt.labelMl);
+                            setActiveField(null);
+                            setValidationNotice(null);
+                          }}
+                          className={`w-full px-4 py-3 text-left flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                              : 'hover:bg-[#FAF6EE] dark:hover:bg-[#1B271F] text-stone-900 dark:text-stone-100'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            {isSelected && (
+                              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            )}
+                            <span className="text-sm font-medium truncate">{opt.labelMl}</span>
+                          </div>
+                          {opt.labelEn !== opt.labelMl && (
+                            <span className="text-xs text-stone-500 dark:text-zinc-400 shrink-0">
+                              {opt.labelEn}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })
                 ) : (
                   <li className="px-4 py-3 text-xs text-stone-500 dark:text-zinc-400">
-                    {adminBusStops.length === 0
-                      ? 'അഡ്മിൻ പേജിൽ ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക · Add Bus Stops in Admin Page'
-                      : 'ചേർന്ന ബസ് സ്റ്റോപ്പുകൾ കണ്ടെത്തിയില്ല · No matching bus stops'}
+                    അഡ്മിൻ പേജിൽ ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക · Add Bus Stops in Admin Page
                   </li>
                 )}
               </ul>
@@ -428,31 +449,37 @@ export function BusStopFinderCard({
             </button>
           </div>
 
-          {/* To Bus Stop Row */}
+          {/* To Bus Stop Row (Selection Only) */}
           <div className="relative flex items-center gap-3 px-3.5 py-1.5 min-h-[54px]">
             <div className="w-5 flex flex-col items-center justify-center shrink-0" aria-hidden="true">
               <span className="w-3 h-3 rounded-full border-2 border-emerald-700 dark:border-emerald-400" />
             </div>
 
-            <div className="flex-1 min-w-0">
-              <label htmlFor="finder-to-stop" className="sr-only">
-                ബസ് സ്റ്റോപ്പ് (എവിടേക്ക്) · To Bus Stop
-              </label>
-              <input
-                id="finder-to-stop"
-                type="text"
-                value={toStop}
-                onFocus={() => setActiveField('to')}
-                onBlur={() => setActiveField((prev) => (prev === 'to' ? null : prev))}
-                onChange={(e) => {
-                  setToStop(e.target.value);
-                  setValidationNotice(null);
-                }}
-                placeholder="ബസ് സ്റ്റോപ്പ് (എവിടേക്ക്) · To Bus Stop"
-                autoComplete="off"
-                className="w-full py-2 pr-2 bg-transparent text-sm sm:text-base font-medium text-stone-900 dark:text-stone-100 placeholder:text-stone-500 dark:placeholder:text-zinc-400 focus:outline-none"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setActiveField((prev) => (prev === 'to' ? null : 'to'))}
+              aria-expanded={activeField === 'to'}
+              aria-haspopup="listbox"
+              className="flex-1 min-w-0 min-h-[42px] py-2 pr-2 text-left flex items-center justify-between gap-2 focus:outline-none"
+            >
+              <span
+                className={`text-sm sm:text-base font-medium truncate ${
+                  toStop
+                    ? 'text-stone-900 dark:text-stone-100'
+                    : 'text-stone-500 dark:text-zinc-400'
+                }`}
+              >
+                {toStop || 'ബസ് സ്റ്റോപ്പ് (എവിടേക്ക്) · To Bus Stop'}
+              </span>
+              {!toStop && (
+                <ChevronDown
+                  className={`w-4 h-4 text-stone-400 dark:text-zinc-400 shrink-0 transition-transform ${
+                    activeField === 'to' ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
 
             {toStop && (
               <button
@@ -465,42 +492,49 @@ export function BusStopFinderCard({
               </button>
             )}
 
-            {/* Suggestions Dropdown for To Bus Stop (Admin-configured only) */}
+            {/* Selection List for To Bus Stop (Admin-configured only) */}
             {activeField === 'to' && (
               <ul
                 role="listbox"
-                aria-label="To Bus Stop suggestions"
-                className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-[#131C16] border border-[#E5DBC8] dark:border-[#233228] shadow-xl divide-y divide-stone-100 dark:divide-zinc-800/70"
+                aria-label="Select To Bus Stop"
+                className="absolute left-0 right-0 top-full mt-1 z-30 max-h-60 overflow-y-auto rounded-2xl bg-white dark:bg-[#131C16] border border-[#E5DBC8] dark:border-[#233228] shadow-xl divide-y divide-stone-100 dark:divide-zinc-800/70"
               >
-                {toSuggestions.length > 0 ? (
-                  toSuggestions.map((opt) => (
-                    <li key={`to-${opt.id}`}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          setToStop(opt.labelMl);
-                          setActiveField(null);
-                          setValidationNotice(null);
-                        }}
-                        className="w-full px-4 py-2.5 text-left hover:bg-[#FAF6EE] dark:hover:bg-[#1B271F] flex items-center justify-between gap-2 transition-colors"
-                      >
-                        <span className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
-                          {opt.labelMl}
-                        </span>
-                        {opt.labelEn !== opt.labelMl && (
-                          <span className="text-xs text-stone-500 dark:text-zinc-400 shrink-0">
-                            {opt.labelEn}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  ))
+                {stopOptions.length > 0 ? (
+                  stopOptions.map((opt) => {
+                    const isSelected = toStop === opt.labelMl;
+                    return (
+                      <li key={`to-${opt.id}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setToStop(opt.labelMl);
+                            setActiveField(null);
+                            setValidationNotice(null);
+                          }}
+                          className={`w-full px-4 py-3 text-left flex items-center justify-between gap-2 transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                              : 'hover:bg-[#FAF6EE] dark:hover:bg-[#1B271F] text-stone-900 dark:text-stone-100'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            {isSelected && (
+                              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            )}
+                            <span className="text-sm font-medium truncate">{opt.labelMl}</span>
+                          </div>
+                          {opt.labelEn !== opt.labelMl && (
+                            <span className="text-xs text-stone-500 dark:text-zinc-400 shrink-0">
+                              {opt.labelEn}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })
                 ) : (
                   <li className="px-4 py-3 text-xs text-stone-500 dark:text-zinc-400">
-                    {adminBusStops.length === 0
-                      ? 'അഡ്മിൻ പേജിൽ ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക · Add Bus Stops in Admin Page'
-                      : 'ചേർന്ന ബസ് സ്റ്റോപ്പുകൾ കണ്ടെത്തിയില്ല · No matching bus stops'}
+                    അഡ്മിൻ പേജിൽ ബസ് സ്റ്റോപ്പുകൾ ചേർക്കുക · Add Bus Stops in Admin Page
                   </li>
                 )}
               </ul>
