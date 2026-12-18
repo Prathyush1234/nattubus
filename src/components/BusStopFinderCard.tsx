@@ -42,17 +42,156 @@ interface BusStopFinderCardProps {
   onSearchActiveChange?: (isActive: boolean) => void;
 }
 
+const STOP_WORD_IGNORES = new Set([
+  'stop',
+  'bus',
+  'main',
+  'jn',
+  'junction',
+  'road',
+  'via',
+  'to',
+  'from',
+  'ബസ്',
+  'സ്റ്റോപ്പ്',
+  'പ്രധാന',
+  'ജംഗ്ഷൻ',
+  'ടൗൺ',
+  'സ്റ്റാൻഡ്',
+  'വഴി',
+  'റോഡ്',
+]);
+
+const BILINGUAL_STOP_SYNONYMS: { keys: string[]; aliases: string[] }[] = [
+  {
+    keys: ['യൂണിവേഴ്സിറ്റി', 'തേഞ്ഞിപ്പലം', 'university', 'thenhipalam', 'calicut university'],
+    aliases: ['യൂണിവേഴ്സിറ്റി', 'തേഞ്ഞിപ്പലം', 'Calicut University', 'University'],
+  },
+  {
+    keys: ['പരപ്പനങ്ങാടി', 'parappanangadi'],
+    aliases: ['പരപ്പനങ്ങാടി', 'Parappanangadi'],
+  },
+  {
+    keys: ['കോട്ടക്കടവ്', 'kottakkadavu'],
+    aliases: ['കോട്ടക്കടവ്', 'Kottakkadavu'],
+  },
+  {
+    keys: ['ചെമ്മാട്', 'chemmad'],
+    aliases: ['ചെമ്മാട്', 'Chemmad'],
+  },
+  {
+    keys: ['അരിയല്ലൂർ', 'ariyallur'],
+    aliases: ['അരിയല്ലൂർ', 'Ariyallur'],
+  },
+  {
+    keys: ['വള്ളിക്കുന്ന്', 'vallikkunnu'],
+    aliases: ['വള്ളിക്കുന്ന്', 'Vallikkunnu'],
+  },
+  {
+    keys: ['തിരൂരങ്ങാടി', 'tirurangadi'],
+    aliases: ['തിരൂരങ്ങാടി', 'Tirurangadi'],
+  },
+  {
+    keys: ['ഫറോക്ക്', 'feroke'],
+    aliases: ['ഫറോക്ക്', 'Feroke'],
+  },
+  {
+    keys: ['അത്താണി', 'അത്താണിക്കൽ', 'athani', 'athanikkal'],
+    aliases: ['അത്താണി', 'അത്താണിക്കൽ', 'Athani', 'Athanikkal'],
+  },
+  {
+    keys: ['കൊണ്ടോട്ടി', 'kondotty'],
+    aliases: ['കൊണ്ടോട്ടി', 'Kondotty'],
+  },
+  {
+    keys: ['കോഴിക്കോട്', 'kozhikode', 'calicut'],
+    aliases: ['കോഴിക്കോട്', 'Kozhikode'],
+  },
+  {
+    keys: ['കടലുണ്ടി', 'kadalundi'],
+    aliases: ['കടലുണ്ടി', 'Kadalundi'],
+  },
+  {
+    keys: ['രാമനാട്ടുകര', 'ramanattukara'],
+    aliases: ['രാമനാട്ടുകര', 'Ramanattukara'],
+  },
+  {
+    keys: ['മൂക്കത്തുകടവ്', 'mookkathukadavu'],
+    aliases: ['മൂക്കത്തുകടവ്', 'Mookkathukadavu'],
+  },
+];
+
 function normalizeStopText(value: string): string {
-  return value.trim().toLowerCase();
+  return value
+    .normalize('NFC')
+    .replace(/\u0D23\u0D4D\u200D/g, '\u0D7A')
+    .replace(/\u0D28\u0D4D\u200D/g, '\u0D7B')
+    .replace(/\u0D30\u0D4D\u200D/g, '\u0D7C')
+    .replace(/\u0D32\u0D4D\u200D/g, '\u0D7D')
+    .replace(/\u0D33\u0D4D\u200D/g, '\u0D7E')
+    .replace(/\u0D15\u0D4D\u200D/g, '\u0D7F')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/തേഞ്ഞിപ്പാലം/g, 'തേഞ്ഞിപ്പലം')
+    .replace(/യൂനിവേഴ്സിറ്റി|യൂണിവേർസിറ്റി|യൂനിവേർസിറ്റി/g, 'യൂണിവേഴ്സിറ്റി')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function extractStopParts(raw: string): string[] {
+  const norm = normalizeStopText(raw);
+  if (!norm) return [];
+  const parts = new Set<string>([norm]);
+  for (const segment of norm.split(/[/(),\-–—·]+/)) {
+    const cleanSeg = segment.trim();
+    if (cleanSeg.length >= 3 && !STOP_WORD_IGNORES.has(cleanSeg)) {
+      parts.add(cleanSeg);
+      for (const word of cleanSeg.split(/\s+/)) {
+        if (word.length >= 3 && !STOP_WORD_IGNORES.has(word)) {
+          parts.add(word);
+        }
+      }
+    }
+  }
+  return Array.from(parts);
+}
+
+function expandQueryAliases(queries: string[]): string[] {
+  const expanded = new Set<string>();
+  for (const raw of queries) {
+    const norm = normalizeStopText(raw);
+    if (!norm) continue;
+    expanded.add(norm);
+    const parts = extractStopParts(norm);
+    for (const part of parts) {
+      expanded.add(part);
+    }
+    for (const group of BILINGUAL_STOP_SYNONYMS) {
+      if (group.keys.some((k) => parts.some((p) => p.includes(k) || k.includes(p)))) {
+        for (const alias of group.aliases) {
+          expanded.add(normalizeStopText(alias));
+        }
+      }
+    }
+  }
+  return Array.from(expanded);
 }
 
 function textMatchesQuery(candidate: string, query: string): boolean {
-  const clean = candidate.trim().toLowerCase();
-  return clean.length > 0 && (clean.includes(query) || query.includes(clean));
+  const candNorm = normalizeStopText(candidate);
+  const queryNorm = normalizeStopText(query);
+  if (!candNorm || !queryNorm) return false;
+  if (candNorm.includes(queryNorm) || queryNorm.includes(candNorm)) return true;
+
+  const candParts = extractStopParts(candNorm);
+  const queryParts = extractStopParts(queryNorm);
+  return candParts.some((cp) =>
+    queryParts.some((qp) => cp === qp || (cp.length >= 4 && qp.length >= 4 && (cp.includes(qp) || qp.includes(cp))))
+  );
 }
 
 function routeMatchesQueries(route: RouteInfo, bus: BusScheduleItem, queries: string[]): boolean {
-  const cleanQueries = queries.map(normalizeStopText).filter(Boolean);
+  const cleanQueries = expandQueryAliases(queries);
   if (cleanQueries.length === 0) return true;
 
   const hasCustomStart = Boolean(bus.startPlace?.trim());
@@ -80,7 +219,7 @@ function routeMatchesQueries(route: RouteInfo, bus: BusScheduleItem, queries: st
 }
 
 function findStopWaypointIndex(route: RouteInfo, bus: BusScheduleItem, queries: string[]): number {
-  const cleanQueries = queries.map(normalizeStopText).filter(Boolean);
+  const cleanQueries = expandQueryAliases(queries);
   if (cleanQueries.length === 0) return -1;
 
   const hasCustomStart = Boolean(bus.startPlace?.trim());
@@ -176,25 +315,21 @@ export function BusStopFinderCard({
   // ONLY show bus stops configured by Admin in the dropdown list
   const stopOptions: StopOption[] = useMemo(() => {
     return adminBusStops.map((stop) => {
-      const mlLower = stop.nameMl.trim().toLowerCase();
-      const enLower = stop.nameEn?.trim().toLowerCase() ?? '';
-      const coordMatch = LOCAL_STOPS.find((ls) => {
-        const lsMl = ls.labelMl.toLowerCase();
-        const lsEn = ls.labelEn.toLowerCase();
-        return (
-          lsMl.includes(mlLower) ||
-          mlLower.includes(lsMl) ||
-          (enLower.length > 0 && (lsEn.includes(enLower) || enLower.includes(lsEn)))
-        );
-      });
+      const mlTrim = stop.nameMl.trim();
+      const enTrim = stop.nameEn?.trim() ?? '';
+      const coordMatch = LOCAL_STOPS.find(
+        (ls) =>
+          textMatchesQuery(ls.labelMl, mlTrim) ||
+          textMatchesQuery(ls.labelEn, mlTrim) ||
+          (enTrim.length > 0 &&
+            (textMatchesQuery(ls.labelEn, enTrim) || textMatchesQuery(ls.labelMl, enTrim)))
+      );
 
       return {
         id: stop.id,
-        labelMl: stop.nameMl.trim(),
-        labelEn: stop.nameEn?.trim() || stop.nameMl.trim(),
-        aliases: stop.nameEn?.trim()
-          ? [stop.nameMl.trim(), stop.nameEn.trim()]
-          : [stop.nameMl.trim()],
+        labelMl: mlTrim,
+        labelEn: enTrim || mlTrim,
+        aliases: enTrim ? [mlTrim, enTrim] : [mlTrim],
         lat: coordMatch?.lat,
         lng: coordMatch?.lng,
       };
@@ -209,13 +344,13 @@ export function BusStopFinderCard({
 
     const matchedFromOption = fromQ
       ? stopOptions.find((opt) =>
-          opt.aliases.some((a) => a.toLowerCase() === fromQ.toLowerCase())
+          opt.aliases.some((a) => normalizeStopText(a) === normalizeStopText(fromQ))
         )
       : undefined;
 
     const matchedToOption = toQ
       ? stopOptions.find((opt) =>
-          opt.aliases.some((a) => a.toLowerCase() === toQ.toLowerCase())
+          opt.aliases.some((a) => normalizeStopText(a) === normalizeStopText(toQ))
         )
       : undefined;
 
@@ -256,19 +391,38 @@ export function BusStopFinderCard({
         return true;
       })
       .map((bus) => {
-        const adjusted = getAdjustedBusTiming(bus, ROUTE_MAP[bus.routeId], effectiveLocation);
-        const diff = adjusted.adjustedMinutes - currentMinutes;
+        const route = ROUTE_MAP[bus.routeId];
+        const startsAtFrom =
+          fromQueries.length > 0 &&
+          Boolean(bus.startPlace?.trim()) &&
+          expandQueryAliases(fromQueries).some((q) => textMatchesQuery(bus.startPlace!, q));
+
+        const adjusted = startsAtFrom
+          ? {
+              adjustedMinutes: bus.minutesFromMidnight,
+              adjustedTimeStr: bus.timeStr,
+              offsetMinutes: 0,
+              matchesRouteStop: true,
+              stopLabelMl: bus.startPlace || matchedFromOption?.labelMl || fromQ,
+            }
+          : getAdjustedBusTiming(bus, route, effectiveLocation);
+
+        const rawDiff = adjusted.adjustedMinutes - currentMinutes;
+        const isTomorrow = rawDiff < 0;
+        const diff = isTomorrow
+          ? 1440 - currentMinutes + adjusted.adjustedMinutes
+          : rawDiff;
+
         return {
           bus,
           adjusted,
           diff,
-          isUpcoming: diff >= 0,
+          isTomorrow,
         };
       })
       .sort((a, b) => {
-        if (a.isUpcoming !== b.isUpcoming) return a.isUpcoming ? -1 : 1;
-        if (a.isUpcoming) return a.diff - b.diff;
-        return a.adjusted.adjustedMinutes - b.adjusted.adjustedMinutes;
+        if (a.isTomorrow !== b.isTomorrow) return a.isTomorrow ? 1 : -1;
+        return a.diff - b.diff;
       });
 
     return {
@@ -582,9 +736,9 @@ export function BusStopFinderCard({
       {matchedResults && submittedSearch && (
         <div className="rounded-3xl bg-white/95 dark:bg-[#131C16] border border-[#E6DDD0] dark:border-[#233228] p-4 sm:p-5 space-y-4 shadow-[0_2px_12px_-4px_rgba(68,52,32,0.08)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <BusFront className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-zinc-100 truncate">
+            <div className="flex items-start gap-2 min-w-0">
+              <BusFront className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
+              <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-zinc-100 leading-snug break-words">
                 {submittedSearch.from && submittedSearch.to
                   ? `${submittedSearch.from} → ${submittedSearch.to}`
                   : submittedSearch.from || submittedSearch.to}{' '}
@@ -611,29 +765,52 @@ export function BusStopFinderCard({
           </div>
 
           {matchedResults.items.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {matchedResults.items.map(({ bus, adjusted, diff, isUpcoming }, idx) => {
-                const isSoon = isUpcoming && diff <= 60;
-                return (
-                  <BusCard
-                    key={`finder-${bus.id}`}
-                    bus={bus}
-                    adjustedTiming={adjusted}
-                    isCustomLocation={isCustomLocation || matchedResults.hasCustomOrigin}
-                    countdown={isSoon ? formatCountdownText(diff, secondsRemaining) : null}
-                    isPassedToday={!isUpcoming}
-                    latestReport={latestReportByBus.get(bus.id)}
-                    liveBus={liveBusesMap.get(bus.id)}
-                    nowMs={nowMs}
-                    onTrackBus={onTrackBus}
-                    onToggleShareLive={onToggleShareLive}
-                    isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
-                    isWaitingForFix={isWaitingForFix && sharedRide.busId === bus.id}
-                    sharingErrorMsg={liveErrorBusId === bus.id ? liveSharingError : null}
-                    animationIndex={idx}
-                  />
-                );
-              })}
+            <div className="space-y-3">
+              {matchedResults.items.every((item) => item.isTomorrow) && (
+                <div className="rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/50 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200">
+                  ഇന്ന് ഇനി ഈ റൂട്ടിൽ ബസില്ല — നാളത്തെ അടുത്ത ബസ് സമയം താഴെ കാണാം · No more buses today — showing next buses for tomorrow
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {matchedResults.items.map(({ bus, adjusted, diff, isTomorrow }, idx) => {
+                  const hours = Math.floor(diff / 60);
+                  const mins = diff % 60;
+                  const countdown = isTomorrow
+                    ? {
+                        ml: `നാളെ · ${hours}മ ${mins}മി`,
+                        en: `Tomorrow · in ${hours}h ${mins}m`,
+                        isImminent: false,
+                      }
+                    : diff <= 60
+                      ? formatCountdownText(diff, secondsRemaining)
+                      : {
+                          ml: `${hours} മണിക്കൂർ ${mins} മിനിറ്റിനുള്ളിൽ`,
+                          en: `in ${hours}h ${mins}m`,
+                          isImminent: false,
+                        };
+
+                  return (
+                    <BusCard
+                      key={`finder-${bus.id}`}
+                      bus={bus}
+                      adjustedTiming={adjusted}
+                      isCustomLocation={isCustomLocation || matchedResults.hasCustomOrigin}
+                      countdown={countdown}
+                      isPassedToday={false}
+                      latestReport={latestReportByBus.get(bus.id)}
+                      liveBus={liveBusesMap.get(bus.id)}
+                      nowMs={nowMs}
+                      onTrackBus={onTrackBus}
+                      onToggleShareLive={onToggleShareLive}
+                      isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                      isWaitingForFix={isWaitingForFix && sharedRide.busId === bus.id}
+                      sharingErrorMsg={liveErrorBusId === bus.id ? liveSharingError : null}
+                      animationIndex={idx}
+                    />
+                  );
+                })}
+              </div>
             </div>
           ) : (
             <div className="py-6 text-center space-y-1.5">
