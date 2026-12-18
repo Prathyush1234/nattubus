@@ -203,6 +203,39 @@
       },
       "required": ["busId", "busName", "routeId", "lat", "lng", "isSimulated", "active", "updatedAt"]
     },
+    "LiveBusLocation": {
+      "title": "LiveBusLocation",
+      "description": "Real-time crowdsourced passenger GPS coordinates per bus in live_buses.",
+      "type": "object",
+      "properties": {
+        "busId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "busName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "lastUpdated": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "contributorCount": {
+          "type": "integer"
+        }
+      },
+      "required": ["busId", "busName", "lat", "lng", "isActive", "lastUpdated"]
+    },
     "AdminUser": {
       "title": "AdminUser",
       "description": "Registered administrator record.",
@@ -290,6 +323,10 @@
     "/live_rides/{busId}": {
       "schema": { "$ref": "#/entities/LiveRide" },
       "description": "Public live GPS ride location per bus."
+    },
+    "/live_buses/{busId}": {
+      "schema": { "$ref": "#/entities/LiveBusLocation" },
+      "description": "Public real-time crowdsourced live bus locations keyed by busId."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },

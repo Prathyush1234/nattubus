@@ -4,6 +4,7 @@ import { ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
   BusScheduleItem,
   CrowdsourcedReport,
+  LiveBusRecord,
   RouteId,
   SharedRideState,
   UserLocationState,
@@ -16,7 +17,12 @@ import { LocationBar } from './LocationBar';
 interface RoutesViewProps {
   schedules: BusScheduleItem[];
   reports: CrowdsourcedReport[];
+  liveBusesMap: Map<string, LiveBusRecord>;
   sharedRide: SharedRideState;
+  onToggleShareLive: (bus: BusScheduleItem) => void;
+  isWaitingForFix?: boolean;
+  liveSharingError?: string | null;
+  liveErrorBusId?: string | null;
   userLocation: UserLocationState;
   onDetectGps: () => void;
   onSelectStop: (stopId: string) => void;
@@ -32,7 +38,12 @@ interface RoutesViewProps {
 export function RoutesView({
   schedules,
   reports,
+  liveBusesMap,
   sharedRide,
+  onToggleShareLive,
+  isWaitingForFix = false,
+  liveSharingError = null,
+  liveErrorBusId = null,
   userLocation,
   onDetectGps,
   onSelectStop,
@@ -234,9 +245,13 @@ export function RoutesView({
                 countdown={isUpcomingSoon ? formatCountdownText(diff, secondsRemaining) : null}
                 isPassedToday={isPassedToday}
                 latestReport={latestReportByBus.get(bus.id)}
+                liveBus={liveBusesMap.get(bus.id)}
                 nowMs={nowMs}
                 onTrackBus={onTrackBus}
+                onToggleShareLive={onToggleShareLive}
                 isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                isWaitingForFix={isWaitingForFix && sharedRide.busId === bus.id}
+                sharingErrorMsg={liveErrorBusId === bus.id ? liveSharingError : null}
                 animationIndex={idx}
               />
             );

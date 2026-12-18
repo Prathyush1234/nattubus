@@ -158,6 +158,31 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidLiveBus(busId, data) {
+      return data.keys().hasAll(['busId', 'busName', 'lat', 'lng', 'isActive', 'lastUpdated'])
+        && data.keys().hasOnly([
+          'busId',
+          'busName',
+          'lat',
+          'lng',
+          'isActive',
+          'lastUpdated',
+          'contributorCount'
+        ])
+        && isValidId(data.busId)
+        && data.busId == busId
+        && data.busName is string
+        && data.busName.size() >= 1
+        && data.busName.size() <= 80
+        && data.lat is number
+        && data.lat >= -90 && data.lat <= 90
+        && data.lng is number
+        && data.lng >= -180 && data.lng <= 180
+        && data.isActive is bool
+        && data.lastUpdated == request.time
+        && (!('contributorCount' in data) || (data.contributorCount is int && data.contributorCount >= 1 && data.contributorCount <= 10000));
+    }
+
     function isValidCommuterTip(data) {
       return data.keys().hasAll([
           'category',
@@ -261,6 +286,24 @@ service cloud.firestore {
           'isSimulated',
           'active',
           'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    // Real-time crowdsourced live bus locations (zero PII, strictly validated public create/update per busId)
+    match /live_buses/{busId} {
+      allow list: if resource.data.isActive is bool;
+      allow get: if isValidId(busId);
+      allow create: if isValidId(busId) && isValidLiveBus(busId, incoming());
+      allow update: if isValidId(busId)
+        && isValidLiveBus(busId, incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'busName',
+          'lat',
+          'lng',
+          'isActive',
+          'lastUpdated',
+          'contributorCount'
         ]);
       allow delete: if isAdmin();
     }

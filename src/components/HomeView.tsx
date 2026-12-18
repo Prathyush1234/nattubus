@@ -11,9 +11,15 @@ import {
 import { useMemo, useState } from 'react';
 import { ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
+  formatLiveUpdatedAgo,
+  isLiveBadgeVisible,
+  isLiveBusFresh,
+} from '../services/liveBusTracking';
+import {
   AutoRideTelemetry,
   BusScheduleItem,
   CrowdsourcedReport,
+  LiveBusRecord,
   RouteId,
   SharedRideState,
   UserLocationState,
@@ -35,9 +41,14 @@ import { LocationBar } from './LocationBar';
 interface HomeViewProps {
   schedules: BusScheduleItem[];
   reports: CrowdsourcedReport[];
+  liveBusesMap: Map<string, LiveBusRecord>;
   sharedRide: SharedRideState;
   activeRideTelemetry: AutoRideTelemetry | null;
   onStartSharingBus: (busId: string) => void;
+  onToggleShareLive: (bus: BusScheduleItem) => void;
+  isWaitingForFix?: boolean;
+  liveSharingError?: string | null;
+  liveErrorBusId?: string | null;
   onStopSharing: () => void;
   onDismissAutoRide: () => void;
   userLocation: UserLocationState;
@@ -53,9 +64,14 @@ interface HomeViewProps {
 export function HomeView({
   schedules,
   reports,
+  liveBusesMap,
   sharedRide,
   activeRideTelemetry,
   onStartSharingBus,
+  onToggleShareLive,
+  isWaitingForFix = false,
+  liveSharingError = null,
+  liveErrorBusId = null,
   onStopSharing,
   onDismissAutoRide,
   userLocation,
@@ -354,15 +370,31 @@ export function HomeView({
               const report = latestReportByBus.get(bus.id);
               const statusInfo = report ? STATUS_META[report.status] : null;
               const isShared = sharedRide.active && sharedRide.busId === bus.id;
+              const liveBus = liveBusesMap.get(bus.id);
+              const showLiveBadge = isLiveBadgeVisible(liveBus, nowMs);
+              const hasFreshLive = isLiveBusFresh(liveBus, nowMs);
+              const liveUpdated =
+                hasFreshLive && liveBus ? formatLiveUpdatedAgo(liveBus.lastUpdatedMs, nowMs) : null;
 
               return (
                 <div className="bus-card-enter bus-card-delay-0">
                   <article className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#263B22] dark:from-[#102E22] dark:via-[#132219] dark:to-[#181A12] border border-emerald-700/50 dark:border-emerald-800/60 p-5 sm:p-6 text-white shadow-md shadow-[#163325]/20 transition-all duration-200 ease-out hover:scale-[1.01] hover:shadow-xl hover:shadow-[#163325]/30 motion-reduce:hover:scale-100">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                     <div className="space-y-3 min-w-0">
-                      <div className="text-xs font-semibold text-amber-300">
-                        ഉടൻ പുറപ്പെടുന്ന ബസ് · Next Departure
-                        {adjusted.offsetMinutes > 0 && ` (${adjusted.stopLabelMl})`}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold text-amber-300">
+                          ഉടൻ പുറപ്പെടുന്ന ബസ് · Next Departure
+                          {adjusted.offsetMinutes > 0 && ` (${adjusted.stopLabelMl})`}
+                        </span>
+                        {showLiveBadge && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-bold uppercase tracking-wider">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"
+                              aria-hidden="true"
+                            />
+                            LIVE
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -396,7 +428,7 @@ export function HomeView({
                         </span>
                       </div>
 
-                      {(adjusted.offsetMinutes > 0 || bus.note || statusInfo || isShared) && (
+                      {(adjusted.offsetMinutes > 0 || bus.note || statusInfo || isShared || liveUpdated) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-100/90">
                           {adjusted.offsetMinutes > 0 && (
                             <span>
@@ -405,16 +437,34 @@ export function HomeView({
                             </span>
                           )}
                           {bus.note && <span className="text-amber-300 font-medium">{bus.note}</span>}
+                          {liveUpdated && (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-200">
+                              <MapPin className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                              {liveUpdated.en} / {liveUpdated.ml}
+                            </span>
+                          )}
                           {statusInfo && report && (
                             <span>
                               {statusInfo.ml} ({statusInfo.en}) · {formatTimeAgo(report.timestamp, nowMs)}
                             </span>
                           )}
                           {isShared && (
-                            <span className="font-semibold text-emerald-300">
-                              Sharing your live ride
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                              <span
+                                className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"
+                                aria-hidden="true"
+                              />
+                              {isWaitingForFix
+                                ? 'GPS സിഗ്നൽ കാത്തിരിക്കുന്നു... · Acquiring GPS...'
+                                : 'ലൈവ് ലൊക്കേഷൻ പങ്കിടുന്നു · Sharing Live Location'}
                             </span>
                           )}
+                        </div>
+                      )}
+
+                      {liveErrorBusId === bus.id && liveSharingError && (
+                        <div className="rounded-xl bg-rose-950/70 border border-rose-400/40 px-3 py-2 text-xs text-rose-100">
+                          {liveSharingError}
                         </div>
                       )}
                     </div>
@@ -427,14 +477,42 @@ export function HomeView({
                         <div className="text-xs text-emerald-100/80 tabular-nums">{countdown.en}</div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onTrackBus(bus)}
-                        className="min-h-[48px] px-5 py-3 rounded-2xl bg-[#FAF6EE] text-[#0F3D2E] hover:bg-white text-sm font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm active:scale-[0.98]"
-                      >
-                        <Navigation className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>ലൈവ് ലൊക്കേഷൻ / I&apos;m on this Bus</span>
-                      </button>
+                      <div className="flex flex-col sm:flex-row lg:flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onToggleShareLive(bus)}
+                          aria-pressed={isShared}
+                          className={`min-h-[46px] px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm active:scale-[0.98] ${
+                            isShared
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                              : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                          }`}
+                        >
+                          {isShared ? (
+                            <>
+                              <span
+                                className="w-2 h-2 rounded-full bg-white animate-pulse"
+                                aria-hidden="true"
+                              />
+                              <span>ഷെയറിംഗ് നിർത്തുക / Stop Sharing</span>
+                            </>
+                          ) : (
+                            <>
+                              <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span>ഞാൻ ഈ ബസ്സിലുണ്ട് / Share Live Location</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onTrackBus(bus)}
+                          className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-[#FAF6EE] text-[#0F3D2E] hover:bg-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm active:scale-[0.98]"
+                        >
+                          <Navigation className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>മാപ്പിൽ കാണുക / View on Map</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                   </article>
@@ -453,9 +531,13 @@ export function HomeView({
                     isCustomLocation={isCustomLocation}
                     countdown={formatCountdownText(diff, secondsRemaining)}
                     latestReport={latestReportByBus.get(bus.id)}
+                    liveBus={liveBusesMap.get(bus.id)}
                     nowMs={nowMs}
                     onTrackBus={onTrackBus}
+                    onToggleShareLive={onToggleShareLive}
                     isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                    isWaitingForFix={isWaitingForFix && sharedRide.busId === bus.id}
+                    sharingErrorMsg={liveErrorBusId === bus.id ? liveSharingError : null}
                     animationIndex={idx}
                   />
                 ))}
@@ -515,9 +597,13 @@ export function HomeView({
                   isCustomLocation={isCustomLocation}
                   countdown={countdown}
                   latestReport={latestReportByBus.get(bus.id)}
+                  liveBus={liveBusesMap.get(bus.id)}
                   nowMs={nowMs}
                   onTrackBus={onTrackBus}
+                  onToggleShareLive={onToggleShareLive}
                   isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                  isWaitingForFix={isWaitingForFix && sharedRide.busId === bus.id}
+                  sharingErrorMsg={liveErrorBusId === bus.id ? liveSharingError : null}
                   animationIndex={idx}
                 />
               );

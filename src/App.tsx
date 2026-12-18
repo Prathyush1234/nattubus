@@ -26,8 +26,8 @@ import {
   subscribeReleaseConfig,
   subscribeReports,
   subscribeSchedules,
-  upsertLiveRideToCloud,
 } from './firebase';
+import { subscribeToLiveBuses, useLiveBusSharing } from './services/liveBusTracking';
 import {
   AppReleaseConfig,
   AutoRideTelemetry,
@@ -36,6 +36,7 @@ import {
   CloudLiveRide,
   CrowdsourcedReport,
   GithubUpdateInfo,
+  LiveBusRecord,
   RouteId,
   SharedRideState,
   TabId,
@@ -54,7 +55,7 @@ import {
   evaluateBusTelemetry,
   GpsSample,
 } from './utils/rideTracker';
-import { getMinutesFromDate, interpolatePositionAlongWaypoints, STATUS_META } from './utils/time';
+import { getMinutesFromDate, STATUS_META } from './utils/time';
 
 const STORAGE_KEYS = {
   SCHEDULES: 'nattubus_schedules_v1',
@@ -146,19 +147,10 @@ export default function App() {
   const [selectedRoute, setSelectedRoute] = useState<RouteId | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Live Map & Ride Sharing state
+  // Live Map & Crowdsourced Live Bus Tracking state
   const [selectedBusId, setSelectedBusId] = useState<string | null>(null);
-  const [sharedRide, setSharedRide] = useState<SharedRideState>({
-    active: false,
-    busId: null,
-    lat: null,
-    lng: null,
-    accuracy: null,
-    isSimulated: false,
-    startedAt: null,
-    lastUpdatedAt: null,
-    errorMsg: null,
-  });
+  const [liveBuses, setLiveBuses] = useState<LiveBusRecord[]>([]);
+  const [liveErrorBusId, setLiveErrorBusId] = useState<string | null>(null);
 
   // User Location State for dynamic arrival time adjustment
   const [userLocation, setUserLocation] = useState<UserLocationState>(loadInitialLocation);
@@ -204,12 +196,7 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const geoWatchIdRef = useRef<number | null>(null);
-  const simIntervalRef = useRef<number | null>(null);
-  const simProgressRef = useRef<number>(0.12);
   const channelRef = useRef<BroadcastChannel | null>(null);
-  const lastLiveRidePushRef = useRef<number>(0);
-  const activeCloudRideRef = useRef<{ bus: BusScheduleItem; lat: number; lng: number } | null>(null);
   const lastGpsSampleRef = useRef<GpsSample | null>(null);
   const lastAutoStatusRef = useRef<{
     busId: string;
@@ -226,6 +213,48 @@ export default function App() {
       setToastMsg(null);
     }, 2800);
   }, []);
+
+  const {
+    sharingState,
+    stopSharing: stopLiveBusSharing,
+    toggleSharing: toggleLiveBusSharing,
+  } = useLiveBusSharing({ onStatusToast: showToast });
+
+  const sharedRide: SharedRideState = useMemo(
+    () => ({
+      active: sharingState.isSharing,
+      busId: sharingState.busId,
+      lat: sharingState.lat,
+      lng: sharingState.lng,
+      accuracy: sharingState.accuracy,
+      isSimulated: false,
+      startedAt: sharingState.startedAtMs,
+      lastUpdatedAt: sharingState.lastPushedAtMs,
+      errorMsg: sharingState.errorMsg,
+    }),
+    [sharingState]
+  );
+
+  const liveBusesMap = useMemo(
+    () => new Map<string, LiveBusRecord>(liveBuses.map((rec) => [rec.busId, rec])),
+    [liveBuses]
+  );
+
+  // Compute live bus speed when sharing GPS location
+  useEffect(() => {
+    if (!sharingState.isSharing || sharingState.lat === null || sharingState.lng === null) {
+      return;
+    }
+    const sample: GpsSample = {
+      lat: sharingState.lat,
+      lng: sharingState.lng,
+      timestamp: Date.now(),
+      speedMs: null,
+    };
+    const speed = computeSpeedKmh(lastGpsSampleRef.current, sample);
+    lastGpsSampleRef.current = sample;
+    if (speed !== null) setLiveSpeedKmh(speed);
+  }, [sharingState.isSharing, sharingState.lat, sharingState.lng]);
 
   // Sync theme, color-scheme, and mobile status/nav theme-color to <html>
   useEffect(() => {
@@ -356,12 +385,20 @@ export default function App() {
       (err) => console.warn('Live rides subscription note:', err)
     );
 
+    const unsubLiveBuses = subscribeToLiveBuses(
+      (records) => {
+        setLiveBuses(records);
+      },
+      (err) => console.warn('Live buses subscription note:', err)
+    );
+
     return () => {
       unsubAuth();
       unsubSchedules();
       unsubRelease();
       unsubReports();
       unsubRides();
+      unsubLiveBuses();
     };
   }, []);
 
@@ -453,187 +490,32 @@ export default function App() {
     };
   }, [activeGithubRepo]);
 
-  const stopRideTracking = useCallback(() => {
-    if (geoWatchIdRef.current !== null && 'geolocation' in navigator) {
-      navigator.geolocation.clearWatch(geoWatchIdRef.current);
-      geoWatchIdRef.current = null;
-    }
-    if (simIntervalRef.current !== null) {
-      window.clearInterval(simIntervalRef.current);
-      simIntervalRef.current = null;
-    }
-    const prevRide = activeCloudRideRef.current;
-    if (prevRide) {
-      activeCloudRideRef.current = null;
-      void upsertLiveRideToCloud({
-        busId: prevRide.bus.id,
-        busName: prevRide.bus.busName,
-        routeId: prevRide.bus.routeId,
-        lat: prevRide.lat,
-        lng: prevRide.lng,
-        isSimulated: false,
-        active: false,
-      }).catch(() => {});
-    }
-    setSharedRide({
-      active: false,
-      busId: null,
-      lat: null,
-      lng: null,
-      accuracy: null,
-      isSimulated: false,
-      startedAt: null,
-      lastUpdatedAt: null,
-      errorMsg: null,
-    });
-  }, []);
-
-  // Sync active shared ride coordinates to Firestore (throttled every 5s)
-  useEffect(() => {
-    if (!sharedRide.active || !sharedRide.busId || sharedRide.lat === null || sharedRide.lng === null) {
-      return;
-    }
-    const bus = schedules.find((b) => b.id === sharedRide.busId);
-    if (!bus) return;
-
-    activeCloudRideRef.current = { bus, lat: sharedRide.lat, lng: sharedRide.lng };
-
-    const nowTs = Date.now();
-    if (nowTs - lastLiveRidePushRef.current < 5000) return;
-    lastLiveRidePushRef.current = nowTs;
-
-    void upsertLiveRideToCloud({
-      busId: bus.id,
-      busName: bus.busName,
-      routeId: bus.routeId,
-      lat: sharedRide.lat,
-      lng: sharedRide.lng,
-      isSimulated: sharedRide.isSimulated,
-      active: true,
-    }).catch(() => {});
-  }, [sharedRide.active, sharedRide.busId, sharedRide.lat, sharedRide.lng, sharedRide.isSimulated, schedules]);
-
-  // Clean up tracking watchers on unmount
-  useEffect(() => {
-    return () => {
-      if (geoWatchIdRef.current !== null && 'geolocation' in navigator) {
-        navigator.geolocation.clearWatch(geoWatchIdRef.current);
-      }
-      if (simIntervalRef.current !== null) {
-        window.clearInterval(simIntervalRef.current);
-      }
-    };
-  }, []);
-
-  const startSimulatedTracking = useCallback(
-    (busId: string, reason?: string) => {
-      const bus = schedules.find((b) => b.id === busId);
-      const route = bus ? ROUTE_MAP[bus.routeId] : null;
-      const waypoints = route?.waypoints ?? [HUB_COORDS];
-      simProgressRef.current = 0.1;
-
-      const updateSimulated = () => {
-        simProgressRef.current =
-          simProgressRef.current >= 0.95 ? 0.08 : simProgressRef.current + 0.04;
-        const pos = interpolatePositionAlongWaypoints(waypoints, simProgressRef.current);
-        setSharedRide({
-          active: true,
-          busId,
-          lat: pos.lat,
-          lng: pos.lng,
-          accuracy: 25,
-          isSimulated: true,
-          startedAt: Date.now(),
-          lastUpdatedAt: Date.now(),
-          errorMsg: reason ?? null,
-        });
-      };
-
-      updateSimulated();
-      simIntervalRef.current = window.setInterval(updateSimulated, 3500);
+  const handleToggleShareLiveBus = useCallback(
+    (bus: BusScheduleItem) => {
+      setLiveErrorBusId(bus.id);
+      toggleLiveBusSharing(bus);
     },
-    [schedules]
+    [toggleLiveBusSharing]
   );
 
   const handleToggleShareRide = useCallback(
     (busId: string) => {
-      if (sharedRide.active && sharedRide.busId === busId) {
-        stopRideTracking();
-        showToast('യാത്ര പങ്കിടൽ നിർത്തി · Stopped sharing ride');
-        return;
-      }
-
-      // Stop any existing watch/sim first
-      stopRideTracking();
-
-      if (!('geolocation' in navigator)) {
-        startSimulatedTracking(busId, 'Geolocation unavailable');
-        showToast('സിമുലേറ്റഡ് ജിപിഎസ് ആരംഭിച്ചു · Simulated ride sharing active');
-        return;
-      }
-
-      // Start optimistic simulated/initial coordinate immediately, then upgrade to real browser GPS if permitted
       const bus = schedules.find((b) => b.id === busId);
-      const route = bus ? ROUTE_MAP[bus.routeId] : null;
-      const initialPos = route?.waypoints[0] ?? HUB_COORDS;
-
-      setSharedRide({
-        active: true,
-        busId,
-        lat: initialPos.lat,
-        lng: initialPos.lng,
-        accuracy: null,
-        isSimulated: false,
-        startedAt: Date.now(),
-        lastUpdatedAt: Date.now(),
-        errorMsg: null,
-      });
-
-      geoWatchIdRef.current = navigator.geolocation.watchPosition(
-        (position) => {
-          if (simIntervalRef.current !== null) {
-            window.clearInterval(simIntervalRef.current);
-            simIntervalRef.current = null;
-          }
-          const sample: GpsSample = {
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            timestamp: Date.now(),
-            speedMs: position.coords.speed,
-          };
-          const speed = computeSpeedKmh(lastGpsSampleRef.current, sample);
-          lastGpsSampleRef.current = sample;
-          if (speed !== null) setLiveSpeedKmh(speed);
-
-          setSharedRide((prev) => ({
-            ...prev,
-            active: true,
-            busId,
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-            isSimulated: false,
-            lastUpdatedAt: Date.now(),
-            errorMsg: null,
-          }));
-        },
-        (err) => {
-          if (geoWatchIdRef.current !== null) {
-            navigator.geolocation.clearWatch(geoWatchIdRef.current);
-            geoWatchIdRef.current = null;
-          }
-          startSimulatedTracking(busId, err.message);
-        },
-        {
-          enableHighAccuracy: true,
-          timeout: 8000,
-          maximumAge: 5000,
+      if (!bus) {
+        if (sharingState.isSharing && sharingState.busId === busId) {
+          stopLiveBusSharing(false);
         }
-      );
-
-      showToast('ലൈവ് യാത്ര പങ്കിടുന്നു · Ride sharing started');
+        return;
+      }
+      handleToggleShareLiveBus(bus);
     },
-    [sharedRide.active, sharedRide.busId, schedules, startSimulatedTracking, stopRideTracking, showToast]
+    [
+      schedules,
+      sharingState.isSharing,
+      sharingState.busId,
+      stopLiveBusSharing,
+      handleToggleShareLiveBus,
+    ]
   );
 
   const handleTrackBus = useCallback((bus: BusScheduleItem) => {
@@ -1125,13 +1007,15 @@ export default function App() {
           <HomeView
             schedules={schedules}
             reports={reports}
+            liveBusesMap={liveBusesMap}
             sharedRide={sharedRide}
             activeRideTelemetry={activeRideTelemetry}
             onStartSharingBus={(busId) => handleToggleShareRide(busId)}
-            onStopSharing={() => {
-              stopRideTracking();
-              showToast('യാത്ര പങ്കിടൽ നിർത്തി · Stopped sharing ride');
-            }}
+            onToggleShareLive={handleToggleShareLiveBus}
+            isWaitingForFix={sharingState.isWaitingForFix}
+            liveSharingError={sharingState.errorMsg}
+            liveErrorBusId={liveErrorBusId}
+            onStopSharing={() => stopLiveBusSharing(false)}
             onDismissAutoRide={() => {
               if (activeRideTelemetry) {
                 setDismissedAutoBusId(activeRideTelemetry.bus.id);
@@ -1155,7 +1039,12 @@ export default function App() {
           <RoutesView
             schedules={schedules}
             reports={reports}
+            liveBusesMap={liveBusesMap}
             sharedRide={sharedRide}
+            onToggleShareLive={handleToggleShareLiveBus}
+            isWaitingForFix={sharingState.isWaitingForFix}
+            liveSharingError={sharingState.errorMsg}
+            liveErrorBusId={liveErrorBusId}
             userLocation={userLocation}
             onDetectGps={() => handleDetectGps(false)}
             onSelectStop={handleSelectStop}
@@ -1174,9 +1063,12 @@ export default function App() {
             schedules={schedules}
             reports={reports}
             cloudLiveRides={cloudLiveRides}
+            liveBuses={liveBuses}
             selectedBusId={selectedBusId}
             onSelectBusId={setSelectedBusId}
             sharedRide={sharedRide}
+            isWaitingForFix={sharingState.isWaitingForFix}
+            liveSharingError={sharingState.errorMsg}
             activeRideTelemetry={activeRideTelemetry}
             userLocation={userLocation}
             onToggleShareRide={handleToggleShareRide}

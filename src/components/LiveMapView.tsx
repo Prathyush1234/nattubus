@@ -12,11 +12,17 @@ import {
 import { useEffect, useMemo, useRef } from 'react';
 import { HUB_COORDS, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import {
+  formatLiveUpdatedAgo,
+  isLiveBadgeVisible,
+  isLiveBusFresh,
+} from '../services/liveBusTracking';
+import {
   AutoRideTelemetry,
   BusScheduleItem,
   BusStatusType,
   CloudLiveRide,
   CrowdsourcedReport,
+  LiveBusRecord,
   RouteId,
   SharedRideState,
   UserLocationState,
@@ -35,9 +41,12 @@ interface LiveMapViewProps {
   schedules: BusScheduleItem[];
   reports: CrowdsourcedReport[];
   cloudLiveRides: CloudLiveRide[];
+  liveBuses: LiveBusRecord[];
   selectedBusId: string | null;
   onSelectBusId: (id: string) => void;
   sharedRide: SharedRideState;
+  isWaitingForFix?: boolean;
+  liveSharingError?: string | null;
   activeRideTelemetry: AutoRideTelemetry | null;
   userLocation: UserLocationState;
   onToggleShareRide: (busId: string) => void;
@@ -51,9 +60,12 @@ export function LiveMapView({
   schedules,
   reports,
   cloudLiveRides,
+  liveBuses,
   selectedBusId,
   onSelectBusId,
   sharedRide,
+  isWaitingForFix = false,
+  liveSharingError = null,
   activeRideTelemetry,
   userLocation,
   onToggleShareRide,
@@ -207,6 +219,16 @@ export function LiveMapView({
     }
   }, [activeRoute, sharedRide.active]);
 
+  const freshLiveBusMap = useMemo(() => {
+    const map = new Map<string, LiveBusRecord>();
+    for (const rec of liveBuses) {
+      if (isLiveBusFresh(rec, nowMs)) {
+        map.set(rec.busId, rec);
+      }
+    }
+    return map;
+  }, [liveBuses, nowMs]);
+
   useEffect(() => {
     const layer = busesLayerRef.current;
     if (!layer) return;
@@ -219,6 +241,16 @@ export function LiveMapView({
     }
 
     const itemsToShow = liveTransitBuses.map((item) => {
+      const liveBus = freshLiveBusMap.get(item.bus.id);
+      if (liveBus) {
+        const ago = formatLiveUpdatedAgo(liveBus.lastUpdatedMs, nowMs);
+        return {
+          ...item,
+          pos: { lat: liveBus.lat, lng: liveBus.lng },
+          statusLabel: `LIVE · ${ago.en}`,
+          isLiveCrowd: true,
+        };
+      }
       const liveRide = cloudRideMap.get(item.bus.id);
       if (liveRide) {
         return {
@@ -227,10 +259,31 @@ export function LiveMapView({
           statusLabel: liveRide.isSimulated
             ? 'Live Crowd (Simulated)'
             : 'Live Passenger GPS',
+          isLiveCrowd: true,
         };
       }
-      return item;
+      return {
+        ...item,
+        isLiveCrowd: false,
+      };
     });
+
+    for (const liveBus of freshLiveBusMap.values()) {
+      if (!itemsToShow.some((i) => i.bus.id === liveBus.busId)) {
+        const bus = schedules.find((b) => b.id === liveBus.busId);
+        if (bus) {
+          const ago = formatLiveUpdatedAgo(liveBus.lastUpdatedMs, nowMs);
+          itemsToShow.push({
+            bus,
+            route: ROUTE_MAP[bus.routeId],
+            pos: { lat: liveBus.lat, lng: liveBus.lng },
+            statusLabel: `LIVE · ${ago.en}`,
+            isBoarding: false,
+            isLiveCrowd: true,
+          });
+        }
+      }
+    }
 
     for (const liveRide of cloudLiveRides) {
       if (!itemsToShow.some((i) => i.bus.id === liveRide.busId)) {
@@ -242,6 +295,7 @@ export function LiveMapView({
             pos: { lat: liveRide.lat, lng: liveRide.lng },
             statusLabel: liveRide.isSimulated ? 'Live Crowd (Simulated)' : 'Live Passenger GPS',
             isBoarding: false,
+            isLiveCrowd: true,
           });
         }
       }
@@ -255,14 +309,20 @@ export function LiveMapView({
         pos: route.waypoints[0],
         statusLabel: `Scheduled ${activeBus.timeStr}`,
         isBoarding: true,
+        isLiveCrowd: false,
       });
     }
 
-    itemsToShow.forEach(({ bus, route, pos, statusLabel }) => {
+    itemsToShow.forEach(({ bus, route, pos, statusLabel, isLiveCrowd }) => {
       const isSelected = activeBus?.id === bus.id;
-      const hasCloudLive = cloudRideMap.has(bus.id);
+      const freshLive = freshLiveBusMap.get(bus.id);
+      const hasCloudLive = isLiveCrowd || cloudRideMap.has(bus.id);
       const report = latestReportByBus.get(bus.id);
-      const statusText = report ? STATUS_META[report.status].ml : statusLabel;
+      const statusText = freshLive
+        ? `${formatLiveUpdatedAgo(freshLive.lastUpdatedMs, nowMs).en} · ${formatLiveUpdatedAgo(freshLive.lastUpdatedMs, nowMs).ml}`
+        : report
+          ? STATUS_META[report.status].ml
+          : statusLabel;
       const markerColor = hasCloudLive ? '#059669' : isSelected ? '#0f766e' : '#18181b';
 
       const busIcon = L.divIcon({
@@ -283,8 +343,10 @@ export function LiveMapView({
 
       const marker = L.marker([pos.lat, pos.lng], { icon: busIcon });
       marker.bindPopup(
-        `<div style="font-size:13px;line-height:1.45;min-width:165px">
-          <div style="font-weight:700;font-size:14px">${bus.busName}</div>
+        `<div style="font-size:13px;line-height:1.45;min-width:175px">
+          <div style="font-weight:700;font-size:14px">${bus.busName}${
+            isLiveBadgeVisible(freshLive, nowMs) ? ' · LIVE' : ''
+          }</div>
           <div>${route.nameMl} · ${bus.timeStr}</div>
           <div style="margin-top:4px;font-size:12px;opacity:0.85">${statusText}</div>
         </div>`
@@ -292,7 +354,16 @@ export function LiveMapView({
       marker.on('click', () => onSelectBusId(bus.id));
       marker.addTo(layer);
     });
-  }, [liveTransitBuses, cloudLiveRides, schedules, activeBus, latestReportByBus, onSelectBusId]);
+  }, [
+    liveTransitBuses,
+    cloudLiveRides,
+    freshLiveBusMap,
+    nowMs,
+    schedules,
+    activeBus,
+    latestReportByBus,
+    onSelectBusId,
+  ]);
 
   // Draw user's shared GPS ride marker or selected stop pin
   useEffect(() => {
@@ -480,12 +551,29 @@ export function LiveMapView({
                 ROUTE_MAP[activeBus.routeId],
                 userLocation
               );
+              const selectedLiveBus = freshLiveBusMap.get(activeBus.id);
+              const showLiveBadge = isLiveBadgeVisible(selectedLiveBus, nowMs);
+              const liveUpdated = selectedLiveBus
+                ? formatLiveUpdatedAgo(selectedLiveBus.lastUpdatedMs, nowMs)
+                : null;
+
               return (
                 <div className="pt-3 border-t border-[#EFE7DA] dark:border-[#1E2B22] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-base font-bold text-stone-900 dark:text-stone-100">
-                        {activeBus.busName}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-base font-bold text-stone-900 dark:text-stone-100">
+                          {activeBus.busName}
+                        </span>
+                        {showLiveBadge && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"
+                              aria-hidden="true"
+                            />
+                            LIVE
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-stone-600 dark:text-zinc-400">
                         {ROUTE_MAP[activeBus.routeId].nameMl} ·{' '}
@@ -498,6 +586,11 @@ export function LiveMapView({
                           </span>
                         )}
                       </div>
+                      {liveUpdated && (
+                        <div className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          {liveUpdated.en} / {liveUpdated.ml}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -525,30 +618,44 @@ export function LiveMapView({
                     </div>
                   )}
 
-                  {/* Share My Ride Toggle Button */}
+                  {liveSharingError && (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                      {liveSharingError}
+                    </div>
+                  )}
+
+                  {/* Share Live Location Toggle Button */}
                   <button
                     type="button"
                     onClick={() => onToggleShareRide(activeBus.id)}
                     aria-pressed={isSharingThisBus}
-                    className={`w-full min-h-[48px] px-4 py-3 rounded-2xl text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:scale-[0.98] shadow-xs ${
+                    className={`w-full min-h-[48px] px-4 py-3 rounded-2xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 active:scale-[0.98] shadow-xs ${
                       isSharingThisBus
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
                         : 'bg-emerald-800 hover:bg-emerald-900 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white'
                     }`}
                   >
-                    <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {isSharingThisBus
-                        ? 'യാത്ര പങ്കിടൽ നിർത്തുക · Stop Sharing Ride'
-                        : 'എന്റെ യാത്ര പങ്കിടുക · Share My Ride'}
-                    </span>
+                    {isSharingThisBus ? (
+                      <>
+                        <span
+                          className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>ഷെയറിംഗ് നിർത്തുക / Stop Sharing</span>
+                      </>
+                    ) : (
+                      <>
+                        <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>ഞാൻ ഈ ബസ്സിലുണ്ട് / Share Live Location</span>
+                      </>
+                    )}
                   </button>
 
                   <p className="text-xs text-stone-500 dark:text-zinc-400 leading-relaxed">
                     {isSharingThisBus
-                      ? sharedRide.isSimulated
-                        ? 'Browser GPS permission unavailable — simulating live movement along the route corridor.'
-                        : 'Broadcasting your live browser Geolocation coordinates on the map.'
+                      ? isWaitingForFix
+                        ? 'GPS സിഗ്നൽ കാത്തിരിക്കുന്നു... · Acquiring live GPS fix...'
+                        : 'നിങ്ങളുടെ തത്സമയ GPS ലൊക്കേഷൻ (8–10 സെക്കൻഡിൽ) അപ്‌ഡേറ്റ് ചെയ്യുന്നു · Broadcasting live GPS coordinates.'
                       : 'ഈ ബസിൽ യാത്ര ചെയ്യുന്നുണ്ടെങ്കിൽ ലൈവ് ലൊക്കേഷൻ പങ്കിടാം (Geolocation API).'}
                   </p>
                 </div>

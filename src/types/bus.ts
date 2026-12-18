@@ -135,6 +135,16 @@ export interface CloudLiveRide {
   updatedAtMs: number;
 }
 
+export interface LiveBusRecord {
+  busId: string;
+  busName: string;
+  lat: number;
+  lng: number;
+  isActive: boolean;
+  lastUpdatedMs: number;
+  contributorCount: number;
+}
+
 export interface AutoRideTelemetry {
   bus: BusScheduleItem;
   route: RouteInfo;
