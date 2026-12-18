@@ -97,16 +97,8 @@ export function ShareTipModal({
     setErrorMsg(null);
     const targetUrl = whatsappUrl;
     notifyKodularOpenExternalUrl(targetUrl);
-
-    const anchor = document.createElement('a');
-    anchor.href = targetUrl;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-
     setSubmittedUrl(targetUrl);
+    window.location.href = targetUrl;
   };
 
   const handleReset = () => {
@@ -178,9 +170,11 @@ export function ShareTipModal({
               <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                 <a
                   href={submittedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => notifyKodularOpenExternalUrl(submittedUrl)}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    notifyKodularOpenExternalUrl(submittedUrl);
+                    window.location.href = submittedUrl;
+                  }}
                   className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
                 >
                   <ExternalLink className="w-4 h-4" aria-hidden="true" />
