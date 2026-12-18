@@ -356,7 +356,8 @@ export function HomeView({
               const isShared = sharedRide.active && sharedRide.busId === bus.id;
 
               return (
-                <article className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#263B22] dark:from-[#102E22] dark:via-[#132219] dark:to-[#181A12] border border-emerald-700/50 dark:border-emerald-800/60 p-5 sm:p-6 text-white shadow-md shadow-[#163325]/20">
+                <div className="bus-card-enter bus-card-delay-0">
+                  <article className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#263B22] dark:from-[#102E22] dark:via-[#132219] dark:to-[#181A12] border border-emerald-700/50 dark:border-emerald-800/60 p-5 sm:p-6 text-white shadow-md shadow-[#163325]/20 transition-all duration-200 ease-out hover:scale-[1.01] hover:shadow-xl hover:shadow-[#163325]/30 motion-reduce:hover:scale-100">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
                     <div className="space-y-3 min-w-0">
                       <div className="text-xs font-semibold text-amber-300">
@@ -436,14 +437,15 @@ export function HomeView({
                       </button>
                     </div>
                   </div>
-                </article>
+                  </article>
+                </div>
               );
             })()}
 
             {/* Remaining Upcoming Buses within 60 Minutes */}
             {remainingWithin60.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {remainingWithin60.map(({ bus, adjusted, diff }) => (
+                {remainingWithin60.map(({ bus, adjusted, diff }, idx) => (
                   <BusCard
                     key={bus.id}
                     bus={bus}
@@ -454,6 +456,7 @@ export function HomeView({
                     nowMs={nowMs}
                     onTrackBus={onTrackBus}
                     isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                    animationIndex={idx}
                   />
                 ))}
               </div>
@@ -490,7 +493,7 @@ export function HomeView({
               : 'തുടർന്ന് വരുന്ന ബസുകൾ · Coming Up Later'}
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {laterOrTomorrowBuses.map(({ bus, adjusted, diff, isTomorrow }) => {
+            {laterOrTomorrowBuses.map(({ bus, adjusted, diff, isTomorrow }, idx) => {
               const hours = Math.floor(diff / 60);
               const mins = diff % 60;
               const countdown = isTomorrow
@@ -515,6 +518,7 @@ export function HomeView({
                   nowMs={nowMs}
                   onTrackBus={onTrackBus}
                   isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                  animationIndex={idx}
                 />
               );
             })}

@@ -17,7 +17,19 @@ interface BusCardProps {
   nowMs: number;
   onTrackBus: (bus: BusScheduleItem) => void;
   isActivelyShared?: boolean;
+  animationIndex?: number;
 }
+
+const DELAY_CLASSES = [
+  'bus-card-delay-0',
+  'bus-card-delay-1',
+  'bus-card-delay-2',
+  'bus-card-delay-3',
+  'bus-card-delay-4',
+  'bus-card-delay-5',
+  'bus-card-delay-6',
+  'bus-card-delay-7',
+] as const;
 
 export function BusCard({
   bus,
@@ -29,20 +41,23 @@ export function BusCard({
   nowMs,
   onTrackBus,
   isActivelyShared = false,
+  animationIndex = 0,
 }: BusCardProps) {
   const route = ROUTE_MAP[bus.routeId];
   const statusInfo = latestReport ? STATUS_META[latestReport.status] : null;
   const displayTime = adjustedTiming ? adjustedTiming.adjustedTimeStr : bus.timeStr;
   const hasOffset = Boolean(adjustedTiming && adjustedTiming.offsetMinutes > 0);
+  const delayClass = DELAY_CLASSES[Math.min(Math.max(0, animationIndex), DELAY_CLASSES.length - 1)];
 
   return (
-    <article
-      className={`group rounded-2xl bg-white/95 dark:bg-[#131C16] border transition-all duration-200 p-4 sm:p-5 flex flex-col justify-between gap-4 hover:-translate-y-0.5 ${
-        isActivelyShared
-          ? 'border-emerald-700 dark:border-emerald-500 shadow-sm shadow-emerald-950/15'
-          : 'border-[#E6DDD0] dark:border-[#233228] hover:border-[#D4C6B1] dark:hover:border-[#324739] shadow-[0_2px_10px_-4px_rgba(68,52,32,0.06)] hover:shadow-[0_8px_20px_-6px_rgba(68,52,32,0.12)] dark:hover:shadow-black/40'
-      }`}
-    >
+    <div className={`bus-card-enter ${delayClass} flex w-full h-full`}>
+      <article
+        className={`group w-full rounded-2xl bg-white/95 dark:bg-[#131C16] border transition-all duration-200 ease-out p-4 sm:p-5 flex flex-col justify-between gap-4 hover:scale-[1.018] hover:-translate-y-0.5 motion-reduce:hover:scale-100 motion-reduce:hover:translate-y-0 ${
+          isActivelyShared
+            ? 'border-emerald-700 dark:border-emerald-500 shadow-sm shadow-emerald-950/15'
+            : 'border-[#E6DDD0] dark:border-[#233228] hover:border-[#D4C6B1] dark:hover:border-[#324739] shadow-[0_2px_10px_-4px_rgba(68,52,32,0.06)] hover:shadow-[0_10px_24px_-6px_rgba(68,52,32,0.14)] dark:hover:shadow-black/45'
+        }`}
+      >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 space-y-2">
           {/* Primary Title: Bus Name */}
@@ -182,6 +197,7 @@ export function BusCard({
         <Navigation className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span className="truncate">ലൈവ് ലൊക്കേഷൻ / I&apos;m on this Bus</span>
       </button>
-    </article>
+      </article>
+    </div>
   );
 }

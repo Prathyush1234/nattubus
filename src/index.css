@@ -153,12 +153,37 @@
   animation: bus-wind-streak 0.9s ease-out infinite;
 }
 
+@keyframes bus-card-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bus-card-enter {
+  animation: bus-card-enter 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bus-card-delay-0 { animation-delay: 0ms; }
+.bus-card-delay-1 { animation-delay: 35ms; }
+.bus-card-delay-2 { animation-delay: 70ms; }
+.bus-card-delay-3 { animation-delay: 105ms; }
+.bus-card-delay-4 { animation-delay: 140ms; }
+.bus-card-delay-5 { animation-delay: 175ms; }
+.bus-card-delay-6 { animation-delay: 210ms; }
+.bus-card-delay-7 { animation-delay: 245ms; }
+
 @media (prefers-reduced-motion: reduce) {
   .bus-marker-ring,
   .animated-bus-body,
   .animated-bus-wheel,
   .animated-bus-road,
-  .animated-bus-wind {
+  .animated-bus-wind,
+  .bus-card-enter {
     animation: none;
   }
 }

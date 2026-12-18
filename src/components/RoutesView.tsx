@@ -221,7 +221,7 @@ export function RoutesView({
       {/* Results Grid */}
       {filteredBuses.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredBuses.map(({ bus, adjusted }) => {
+          {filteredBuses.map(({ bus, adjusted }, idx) => {
             const diff = adjusted.adjustedMinutes - currentMinutes;
             const isUpcomingSoon = diff >= 0 && diff <= 60;
             const isPassedToday = diff < 0;
@@ -237,6 +237,7 @@ export function RoutesView({
                 nowMs={nowMs}
                 onTrackBus={onTrackBus}
                 isActivelyShared={sharedRide.active && sharedRide.busId === bus.id}
+                animationIndex={idx}
               />
             );
           })}

@@ -11,11 +11,63 @@ interface ShareTipModalProps {
   whatsappNumber?: string;
 }
 
-const CATEGORIES: { id: CommuterTipCategory; ml: string; en: string }[] = [
-  { id: 'new_timing', ml: 'പുതിയ ബസ് സമയം', en: 'New Bus' },
-  { id: 'timing_change', ml: 'സമയ മാറ്റം', en: 'Time Change' },
-  { id: 'route_info', ml: 'ഇന്നത്തെ റൂട്ട് വിവരം', en: 'Route Info' },
-  { id: 'other', ml: 'മറ്റുള്ളവ', en: 'Other' },
+interface CategoryConfig {
+  id: CommuterTipCategory;
+  ml: string;
+  en: string;
+  headerSubtitleMl: string;
+  whatsappHeading: string;
+  detailsLabelMl: string;
+  detailsLabelEn: string;
+  detailsPlaceholder: string;
+  detailsRequired: boolean;
+}
+
+const CATEGORIES: CategoryConfig[] = [
+  {
+    id: 'new_timing',
+    ml: 'പുതിയ ബസ് സമയം',
+    en: 'New Bus',
+    headerSubtitleMl: 'ലിസ്റ്റിൽ ഇല്ലാത്ത പുതിയ ബസിന്റെ വിവരങ്ങൾ അയയ്ക്കാം',
+    whatsappHeading: '*നാട്ടുബസ് - പുതിയ ബസ് സമയം*',
+    detailsLabelMl: 'കൂടുതൽ വിവരങ്ങൾ (ഓപ്ഷണൽ)',
+    detailsLabelEn: 'Extra Notes (Optional)',
+    detailsPlaceholder: 'സ്റ്റോപ്പുകൾ, എത്തുന്ന സമയം, വഴി തുടങ്ങിയവ ഉണ്ടെങ്കിൽ എഴുതുക...',
+    detailsRequired: false,
+  },
+  {
+    id: 'timing_change',
+    ml: 'സമയ മാറ്റം',
+    en: 'Time Change',
+    headerSubtitleMl: 'നിലവിലുള്ള ബസിന്റെ സമയമാറ്റമോ ട്രിപ്പ് റദ്ദാക്കലോ അറിയിക്കാം',
+    whatsappHeading: '*നാട്ടുബസ് - ബസ് സമയ മാറ്റം*',
+    detailsLabelMl: 'മാറ്റത്തിന്റെ വിവരം',
+    detailsLabelEn: 'Change Details',
+    detailsPlaceholder: 'സമയം നേരത്തെയാക്കിയോ, വൈകിയോ, അല്ലെങ്കിൽ ട്രിപ്പ് റദ്ദാക്കിയോ എന്ന് എഴുതുക...',
+    detailsRequired: false,
+  },
+  {
+    id: 'route_info',
+    ml: 'ഇന്നത്തെ റൂട്ട് വിവരം',
+    en: 'Route Info',
+    headerSubtitleMl: 'ഇന്നത്തെ റോഡ് തടസ്സമോ വഴിമാറ്റമോ ബസ് സർവീസ് വിവരങ്ങളോ പങ്കിടാം',
+    whatsappHeading: '*നാട്ടുബസ് - ഇന്നത്തെ റൂട്ട് വിവരം*',
+    detailsLabelMl: 'ഇന്നത്തെ റൂട്ട് വിവരം',
+    detailsLabelEn: "Today's Route Details",
+    detailsPlaceholder: 'ഇന്ന് ബസ് ഓടുന്നുണ്ടോ, വഴിതിരിച്ചുവിടൽ, റോഡ് പണി തുടങ്ങിയ വിവരങ്ങൾ എഴുതുക...',
+    detailsRequired: true,
+  },
+  {
+    id: 'other',
+    ml: 'മറ്റുള്ളവ',
+    en: 'Other',
+    headerSubtitleMl: 'ആപ്പിനെക്കുറിച്ചുള്ള അഭിപ്രായങ്ങളോ മറ്റ് സന്ദേശങ്ങളോ അയയ്ക്കാം',
+    whatsappHeading: '*നാട്ടുബസ് - പൊതുവായ സന്ദേശം*',
+    detailsLabelMl: 'നിങ്ങളുടെ സന്ദേശം',
+    detailsLabelEn: 'Your Message',
+    detailsPlaceholder: 'നിങ്ങളുടെ അഭിപ്രായങ്ങളോ നിർദ്ദേശങ്ങളോ മറ്റ് വിവരങ്ങളോ ഇവിടെ എഴുതുക...',
+    detailsRequired: true,
+  },
 ];
 
 function normalizeWhatsappDigits(raw: string | undefined): string {
@@ -34,8 +86,11 @@ export function ShareTipModal({
   const [routeId, setRouteId] = useState<RouteId | 'general'>(
     defaultRouteId && defaultRouteId !== 'all' ? defaultRouteId : 'kottakkadavu'
   );
+  const [startPlace, setStartPlace] = useState('');
   const [busName, setBusName] = useState('');
+  const [oldTime, setOldTime] = useState('');
   const [suggestedTime, setSuggestedTime] = useState('');
+  const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [senderName, setSenderName] = useState('');
   const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
@@ -47,35 +102,89 @@ export function ShareTipModal({
     }
   }, [isOpen, defaultRouteId]);
 
+  const activeCategory = useMemo(
+    () => CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0],
+    [category]
+  );
+
   const cleanPhone = useMemo(
     () => normalizeWhatsappDigits(whatsappNumber),
     [whatsappNumber]
   );
 
   const whatsappText = useMemo(() => {
-    const catMeta = CATEGORIES.find((c) => c.id === category) ?? CATEGORIES[0];
     const routeObj = routeId !== 'general' ? ROUTES.find((r) => r.id === routeId) : null;
     const routeText = routeObj
       ? `${routeObj.nameMl} (${routeObj.nameEn})`
       : 'പൊതുവായ വിവരം (All Routes)';
 
-    const lines = [
-      `*നാട്ടുബസ് വിവരങ്ങൾ · Nattubus Info*`,
-      `• തരം / Type: ${catMeta.ml} (${catMeta.en})`,
-      `• റൂട്ട് / Route: ${routeText}`,
-    ];
-    if (busName.trim()) {
-      lines.push(`• ബസ് / Bus: ${busName.trim()}`);
+    const lines: string[] = [activeCategory.whatsappHeading];
+
+    if (category === 'new_timing') {
+      lines.push(`• റൂട്ട് / Route: ${routeText}`);
+      if (startPlace.trim()) {
+        lines.push(`• പുറപ്പെടുന്ന സ്ഥലം / Start: ${startPlace.trim()}`);
+      }
+      if (busName.trim()) {
+        lines.push(`• ബസ് / Bus: ${busName.trim()}`);
+      }
+      if (suggestedTime.trim()) {
+        lines.push(`• ബസ് സമയം / Time: ${suggestedTime.trim()}`);
+      }
+      if (message.trim()) {
+        lines.push(`• കൂടുതൽ വിവരം / Notes: ${message.trim()}`);
+      }
+    } else if (category === 'timing_change') {
+      lines.push(`• റൂട്ട് / Route: ${routeText}`);
+      if (busName.trim()) {
+        lines.push(`• ബസ് / Bus: ${busName.trim()}`);
+      }
+      if (oldTime.trim()) {
+        lines.push(`• പഴയ സമയം / Old Time: ${oldTime.trim()}`);
+      }
+      if (suggestedTime.trim()) {
+        lines.push(`• പുതിയ സമയം / New Time: ${suggestedTime.trim()}`);
+      }
+      if (message.trim()) {
+        lines.push(`• മാറ്റത്തിന്റെ വിവരം / Details: ${message.trim()}`);
+      }
+    } else if (category === 'route_info') {
+      lines.push(`• റൂട്ട് / Route: ${routeText}`);
+      if (busName.trim()) {
+        lines.push(`• ബസ് / Bus: ${busName.trim()}`);
+      }
+      if (suggestedTime.trim()) {
+        lines.push(`• സമയം / Time: ${suggestedTime.trim()}`);
+      }
+      if (message.trim()) {
+        lines.push(`• റൂട്ട് വിവരം / Info: ${message.trim()}`);
+      }
+    } else {
+      if (subject.trim()) {
+        lines.push(`• വിഷയം / Subject: ${subject.trim()}`);
+      }
+      if (message.trim()) {
+        lines.push(`• സന്ദേശം / Message: ${message.trim()}`);
+      }
     }
-    if (suggestedTime.trim()) {
-      lines.push(`• സമയം / Time: ${suggestedTime.trim()}`);
-    }
-    lines.push(`• വിവരം / Details: ${message.trim()}`);
+
     if (senderName.trim()) {
       lines.push(`• അയച്ചത് / From: ${senderName.trim()}`);
     }
+
     return lines.join('\n');
-  }, [category, routeId, busName, suggestedTime, message, senderName]);
+  }, [
+    activeCategory.whatsappHeading,
+    category,
+    routeId,
+    startPlace,
+    busName,
+    oldTime,
+    suggestedTime,
+    subject,
+    message,
+    senderName,
+  ]);
 
   const whatsappUrl = useMemo(() => {
     const encoded = encodeURIComponent(whatsappText);
@@ -86,10 +195,30 @@ export function ShareTipModal({
 
   if (!isOpen) return null;
 
+  const handleCategoryChange = (nextCategory: CommuterTipCategory) => {
+    setCategory(nextCategory);
+    setErrorMsg(null);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmedMessage = message.trim();
-    if (trimmedMessage.length < 3) {
+
+    if (category === 'new_timing') {
+      const hasBusAndTime = busName.trim().length >= 2 && suggestedTime.trim().length >= 2;
+      if (!hasBusAndTime && trimmedMessage.length < 3) {
+        setErrorMsg('ദയവായി ബസിന്റെ പേരും സമയവും നൽകുക, അല്ലെങ്കിൽ വിവരങ്ങൾ എഴുതുക.');
+        return;
+      }
+    } else if (category === 'timing_change') {
+      const hasChangeFields =
+        busName.trim().length >= 2 &&
+        (suggestedTime.trim().length >= 2 || oldTime.trim().length >= 2);
+      if (!hasChangeFields && trimmedMessage.length < 3) {
+        setErrorMsg('ദയവായി ബസിന്റെ പേരും പുതിയ സമയവും അല്ലെങ്കിൽ മാറ്റത്തിന്റെ വിവരവും നൽകുക.');
+        return;
+      }
+    } else if (trimmedMessage.length < 3) {
       setErrorMsg('ദയവായി കുറഞ്ഞത് 3 അക്ഷരമെങ്കിലും വിവരം നൽകുക.');
       return;
     }
@@ -103,8 +232,11 @@ export function ShareTipModal({
 
   const handleReset = () => {
     setSubmittedUrl(null);
+    setStartPlace('');
     setBusName('');
+    setOldTime('');
     setSuggestedTime('');
+    setSubject('');
     setMessage('');
     setSenderName('');
     setErrorMsg(null);
@@ -138,7 +270,7 @@ export function ShareTipModal({
                 WhatsApp വഴി അയയ്ക്കുക · Share on WhatsApp
               </h2>
               <p className="text-xs text-stone-500 dark:text-zinc-400 truncate">
-                ബസ് സമയ മാറ്റങ്ങളോ പുതിയ റൂട്ട് വിവരങ്ങളോ WhatsApp വഴി അയയ്ക്കാം
+                {activeCategory.headerSubtitleMl}
               </p>
             </div>
           </div>
@@ -198,6 +330,7 @@ export function ShareTipModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Category Selector */}
               <div>
                 <span className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-2">
                   വിവരത്തിന്റെ തരം · Category
@@ -209,7 +342,7 @@ export function ShareTipModal({
                       <button
                         key={cat.id}
                         type="button"
-                        onClick={() => setCategory(cat.id)}
+                        onClick={() => handleCategoryChange(cat.id)}
                         className={`min-h-[44px] px-3 py-2 rounded-xl text-left text-xs font-semibold border transition-colors ${
                           active
                             ? 'bg-emerald-800 text-white border-emerald-800 dark:bg-emerald-700 dark:border-emerald-700'
@@ -230,81 +363,227 @@ export function ShareTipModal({
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="tip-route"
-                  className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
-                >
-                  റൂട്ട് · Route
-                </label>
-                <select
-                  id="tip-route"
-                  value={routeId}
-                  onChange={(e) => setRouteId(e.target.value as RouteId | 'general')}
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
-                >
-                  {ROUTES.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.nameMl} ({r.nameEn})
-                    </option>
-                  ))}
-                  <option value="general">പൊതുവായ വിവരം · General / All Routes</option>
-                </select>
-              </div>
+              {/* Category-Specific Fields */}
+              {category !== 'other' ? (
+                <>
+                  <div>
+                    <label
+                      htmlFor="tip-route"
+                      className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                    >
+                      റൂട്ട് · Route
+                    </label>
+                    <select
+                      id="tip-route"
+                      value={routeId}
+                      onChange={(e) => setRouteId(e.target.value as RouteId | 'general')}
+                      className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                    >
+                      {ROUTES.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.nameMl} ({r.nameEn})
+                        </option>
+                      ))}
+                      <option value="general">പൊതുവായ വിവരം · General / All Routes</option>
+                    </select>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {category === 'new_timing' && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="tip-bus-name"
+                            className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                          >
+                            പുതിയ ബസിന്റെ പേര് · Bus Name
+                          </label>
+                          <input
+                            id="tip-bus-name"
+                            type="text"
+                            maxLength={80}
+                            value={busName}
+                            onChange={(e) => setBusName(e.target.value)}
+                            placeholder="ഉദാ: SMART / ബിസ്മില്ല"
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="tip-time"
+                            className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                          >
+                            പുറപ്പെടുന്ന സമയം · Departure Time
+                          </label>
+                          <input
+                            id="tip-time"
+                            type="text"
+                            maxLength={32}
+                            value={suggestedTime}
+                            onChange={(e) => setSuggestedTime(e.target.value)}
+                            placeholder="ഉദാ: 8:20 AM"
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tip-start-place"
+                          className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                        >
+                          സ്റ്റാർട്ട് ചെയ്യുന്ന സ്ഥലം (ഓപ്ഷണൽ) · Starting Place
+                        </label>
+                        <input
+                          id="tip-start-place"
+                          type="text"
+                          maxLength={80}
+                          value={startPlace}
+                          onChange={(e) => setStartPlace(e.target.value)}
+                          placeholder="ഉദാ: കോട്ടക്കടവ് / വള്ളിക്കുന്ന്"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {category === 'timing_change' && (
+                    <div className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="tip-bus-name"
+                          className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                        >
+                          ബസിന്റെ പേര് · Bus Name
+                        </label>
+                        <input
+                          id="tip-bus-name"
+                          type="text"
+                          maxLength={80}
+                          value={busName}
+                          onChange={(e) => setBusName(e.target.value)}
+                          placeholder="സമയമാറ്റമുള്ള ബസിന്റെ പേര് (ഉദാ: SMART)"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="tip-old-time"
+                            className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                          >
+                            പഴയ സമയം · Old Time
+                          </label>
+                          <input
+                            id="tip-old-time"
+                            type="text"
+                            maxLength={32}
+                            value={oldTime}
+                            onChange={(e) => setOldTime(e.target.value)}
+                            placeholder="ഉദാ: 8:00 AM"
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="tip-time"
+                            className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                          >
+                            പുതിയ സമയം · New Time
+                          </label>
+                          <input
+                            id="tip-time"
+                            type="text"
+                            maxLength={32}
+                            value={suggestedTime}
+                            onChange={(e) => setSuggestedTime(e.target.value)}
+                            placeholder="ഉദാ: 8:15 AM"
+                            className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {category === 'route_info' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="tip-bus-name"
+                          className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                        >
+                          ബസ് (ഉണ്ടെങ്കിൽ) · Bus (Optional)
+                        </label>
+                        <input
+                          id="tip-bus-name"
+                          type="text"
+                          maxLength={80}
+                          value={busName}
+                          onChange={(e) => setBusName(e.target.value)}
+                          placeholder="ഉദാ: കെ.എസ്.ആർ.ടി.സി / പ്രൈവറ്റ്"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="tip-time"
+                          className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
+                        >
+                          സമയം (ഉണ്ടെങ്കിൽ) · Time (Optional)
+                        </label>
+                        <input
+                          id="tip-time"
+                          type="text"
+                          maxLength={32}
+                          value={suggestedTime}
+                          onChange={(e) => setSuggestedTime(e.target.value)}
+                          placeholder="ഉദാ: രാവിലെ 9:30"
+                          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
                 <div>
                   <label
-                    htmlFor="tip-bus-name"
+                    htmlFor="tip-subject"
                     className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
                   >
-                    ബസിന്റെ പേര് · Bus Name
+                    വിഷയം (ഓപ്ഷണൽ) · Subject (Optional)
                   </label>
                   <input
-                    id="tip-bus-name"
+                    id="tip-subject"
                     type="text"
                     maxLength={80}
-                    value={busName}
-                    onChange={(e) => setBusName(e.target.value)}
-                    placeholder="ഉദാ: SMART / ബിസ്മില്ല"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="ഉദാ: പുതിയ നിർദ്ദേശം / അഭിപ്രായം / പിഴവ് അറിയിക്കാൻ"
                     className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
                   />
                 </div>
-
-                <div>
-                  <label
-                    htmlFor="tip-time"
-                    className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
-                  >
-                    ബസ് സമയം · Bus Time
-                  </label>
-                  <input
-                    id="tip-time"
-                    type="text"
-                    maxLength={32}
-                    value={suggestedTime}
-                    onChange={(e) => setSuggestedTime(e.target.value)}
-                    placeholder="ഉദാ: 8:20 AM"
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
-                  />
-                </div>
-              </div>
+              )}
 
               <div>
                 <label
                   htmlFor="tip-message"
                   className="block text-xs font-semibold text-stone-600 dark:text-zinc-400 mb-1.5"
                 >
-                  വിവരങ്ങൾ · Message / Details *
+                  {activeCategory.detailsLabelMl} · {activeCategory.detailsLabelEn}
+                  {activeCategory.detailsRequired ? ' *' : ''}
                 </label>
                 <textarea
                   id="tip-message"
                   rows={3}
-                  required
+                  required={activeCategory.detailsRequired}
                   maxLength={600}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="ഇന്നത്തെ ബസ് വിവരങ്ങൾ, പുതിയ സമയം, ട്രിപ്പ് റദ്ദാക്കൽ തുടങ്ങിയവ ഇവിടെ എഴുതുക..."
+                  placeholder={activeCategory.detailsPlaceholder}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100 resize-y"
                 />
               </div>
@@ -325,6 +604,16 @@ export function ShareTipModal({
                   placeholder="ഉദാ: അൻവർ · കോട്ടക്കടവ്"
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-white dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] text-sm text-stone-900 dark:text-stone-100"
                 />
+              </div>
+
+              {/* Live WhatsApp Message Matter Preview */}
+              <div className="rounded-2xl bg-white/80 dark:bg-[#171C18] border border-[#E5DBC8] dark:border-[#242C26] p-3 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-400">
+                  WhatsApp സന്ദേശ മാതൃക · Message Preview
+                </div>
+                <pre className="text-xs font-sans text-stone-700 dark:text-zinc-300 whitespace-pre-wrap break-words leading-relaxed">
+                  {whatsappText}
+                </pre>
               </div>
 
               {errorMsg && (
