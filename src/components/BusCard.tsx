@@ -139,6 +139,17 @@ export function BusCard({
               )}
             </div>
 
+            {bus.stops && bus.stops.length > 0 && (
+              <p className="text-xs text-stone-600 dark:text-zinc-400 leading-relaxed break-words">
+                <span className="font-semibold text-emerald-800 dark:text-emerald-400">
+                  വഴി · Via:{' '}
+                </span>
+                {bus.stops
+                  .map((s) => (s.timeStr ? `${s.place} (${s.timeStr})` : s.place))
+                  .join(' → ')}
+              </p>
+            )}
+
             {hasOffset && adjustedTiming && (
               <p className="text-xs text-stone-500 dark:text-zinc-400">
                 {bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'}: {bus.timeStr} · +{adjustedTiming.offsetMinutes}{' '}

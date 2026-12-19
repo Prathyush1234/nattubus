@@ -194,6 +194,7 @@ function routeMatchesQueries(route: RouteInfo, bus: BusScheduleItem, queries: st
   const cleanQueries = expandQueryAliases(queries);
   if (cleanQueries.length === 0) return true;
 
+  const hasCustomStops = Boolean(bus.stops && bus.stops.length > 0);
   const hasCustomStart = Boolean(bus.startPlace?.trim());
   const hasCustomEnd = Boolean(bus.endPlace?.trim());
 
@@ -201,18 +202,25 @@ function routeMatchesQueries(route: RouteInfo, bus: BusScheduleItem, queries: st
   if (hasCustomStart && bus.startPlace) {
     candidates.push(bus.startPlace);
   }
+  if (bus.stops) {
+    for (const st of bus.stops) {
+      if (st.place.trim()) candidates.push(st.place.trim());
+    }
+  }
   if (hasCustomEnd && bus.endPlace) {
     candidates.push(bus.endPlace);
   } else {
     candidates.push(route.nameMl, route.nameEn, route.shortMl);
   }
 
-  const startIndex = hasCustomStart ? 1 : 0;
-  const endIndex = hasCustomEnd ? Math.max(startIndex, route.waypoints.length - 1) : route.waypoints.length;
-  for (let i = startIndex; i < endIndex; i++) {
-    const wp = route.waypoints[i];
-    if (wp.labelMl) candidates.push(wp.labelMl);
-    if (wp.labelEn) candidates.push(wp.labelEn);
+  if (!hasCustomStops) {
+    const startIndex = hasCustomStart ? 1 : 0;
+    const endIndex = hasCustomEnd ? Math.max(startIndex, route.waypoints.length - 1) : route.waypoints.length;
+    for (let i = startIndex; i < endIndex; i++) {
+      const wp = route.waypoints[i];
+      if (wp.labelMl) candidates.push(wp.labelMl);
+      if (wp.labelEn) candidates.push(wp.labelEn);
+    }
   }
 
   return cleanQueries.some((q) => candidates.some((c) => textMatchesQuery(c, q)));
@@ -222,12 +230,34 @@ function findStopWaypointIndex(route: RouteInfo, bus: BusScheduleItem, queries: 
   const cleanQueries = expandQueryAliases(queries);
   if (cleanQueries.length === 0) return -1;
 
+  const hasCustomStops = Boolean(bus.stops && bus.stops.length > 0);
   const hasCustomStart = Boolean(bus.startPlace?.trim());
   const hasCustomEnd = Boolean(bus.endPlace?.trim());
 
   for (const q of cleanQueries) {
     if (hasCustomStart && bus.startPlace && textMatchesQuery(bus.startPlace, q)) {
       return 0;
+    }
+
+    if (bus.stops && bus.stops.length > 0) {
+      for (let i = 0; i < bus.stops.length; i++) {
+        if (textMatchesQuery(bus.stops[i].place, q)) {
+          return i + 1;
+        }
+      }
+      const finishIdx = bus.stops.length + 1;
+      if (hasCustomEnd && bus.endPlace && textMatchesQuery(bus.endPlace, q)) {
+        return finishIdx;
+      }
+      if (
+        !hasCustomEnd &&
+        (textMatchesQuery(route.nameMl, q) ||
+          textMatchesQuery(route.nameEn, q) ||
+          textMatchesQuery(route.shortMl, q))
+      ) {
+        return finishIdx;
+      }
+      continue;
     }
 
     if (hasCustomEnd && bus.endPlace && textMatchesQuery(bus.endPlace, q)) {
@@ -392,10 +422,16 @@ export function BusStopFinderCard({
       })
       .map((bus) => {
         const route = ROUTE_MAP[bus.routeId];
+        const expandedFrom = fromQueries.length > 0 ? expandQueryAliases(fromQueries) : [];
         const startsAtFrom =
-          fromQueries.length > 0 &&
+          expandedFrom.length > 0 &&
           Boolean(bus.startPlace?.trim()) &&
-          expandQueryAliases(fromQueries).some((q) => textMatchesQuery(bus.startPlace!, q));
+          expandedFrom.some((q) => textMatchesQuery(bus.startPlace!, q));
+
+        const matchedMidStop =
+          !startsAtFrom && expandedFrom.length > 0 && bus.stops
+            ? bus.stops.find((st) => expandedFrom.some((q) => textMatchesQuery(st.place, q)))
+            : undefined;
 
         const adjusted = startsAtFrom
           ? {
@@ -405,7 +441,17 @@ export function BusStopFinderCard({
               matchesRouteStop: true,
               stopLabelMl: bus.startPlace || matchedFromOption?.labelMl || fromQ,
             }
-          : getAdjustedBusTiming(bus, route, effectiveLocation);
+          : matchedMidStop &&
+              matchedMidStop.timeStr &&
+              typeof matchedMidStop.minutesFromMidnight === 'number'
+            ? {
+                adjustedMinutes: matchedMidStop.minutesFromMidnight,
+                adjustedTimeStr: matchedMidStop.timeStr,
+                offsetMinutes: Math.max(0, matchedMidStop.minutesFromMidnight - bus.minutesFromMidnight),
+                matchesRouteStop: true,
+                stopLabelMl: matchedMidStop.place,
+              }
+            : getAdjustedBusTiming(bus, route, effectiveLocation);
 
         const rawDiff = adjusted.adjustedMinutes - currentMinutes;
         const isTomorrow = rawDiff < 0;

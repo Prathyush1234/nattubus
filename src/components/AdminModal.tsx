@@ -30,9 +30,16 @@ import {
 } from '../constants/version';
 import { parseTimeToMinutes, ROUTE_MAP, ROUTES } from '../data/busSchedules';
 import { auth, formatFirebaseAuthError, sendAdminVerificationEmail } from '../firebase';
-import { AdminBusStopItem, AppReleaseConfig, BusScheduleItem, RouteId } from '../types/bus';
+import { AdminBusStopItem, AppReleaseConfig, BusScheduleItem, BusStopTiming, RouteId } from '../types/bus';
 import { fetchLatestGithubUpdate, normalizeGithubRepo } from '../utils/githubUpdates';
 import { formatTime12hFrom24h, formatTime12hTo24h } from '../utils/time';
+
+interface DraftStopRow {
+  uid: string;
+  placeChoice: string;
+  customPlace: string;
+  time24: string;
+}
 
 interface AdminModalProps {
   isOpen: boolean;
@@ -111,12 +118,13 @@ export function AdminModal({
     Boolean(adminUser?.emailVerified)
   );
 
-  // Add form state: Start Place + Start Time, Bus Name, End Place (Route) + End Time
+  // Add form state: Start Place + Start Time, Bus Name, Next Stops..., Finishing Stop + Finish Time
   const [newStartPlaceChoice, setNewStartPlaceChoice] = useState<string>('കോട്ടക്കടവ്');
   const [newCustomStartPlace, setNewCustomStartPlace] = useState('');
   const [newTime24, setNewTime24] = useState('08:30');
   const [newBusName, setNewBusName] = useState('');
-  const [newEndChoice, setNewEndChoice] = useState<RouteId | '__custom__'>('kozhikode');
+  const [newStops, setNewStops] = useState<DraftStopRow[]>([]);
+  const [newEndChoice, setNewEndChoice] = useState<string>('kozhikode');
   const [newRoute, setNewRoute] = useState<RouteId>('kozhikode');
   const [newCustomEndPlace, setNewCustomEndPlace] = useState('');
   const [newEndTime24, setNewEndTime24] = useState('');
@@ -130,6 +138,7 @@ export function AdminModal({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editRoute, setEditRoute] = useState<RouteId>('kottakkadavu');
   const [editStartPlace, setEditStartPlace] = useState('');
+  const [editStops, setEditStops] = useState<DraftStopRow[]>([]);
   const [editEndPlace, setEditEndPlace] = useState('');
   const [editBusName, setEditBusName] = useState('');
   const [editTime24, setEditTime24] = useState('08:00');
@@ -202,7 +211,45 @@ export function AdminModal({
       .sort((a, b) => a.minutesFromMidnight - b.minutesFromMidnight);
   }, [schedules, filterRoute, searchText]);
 
+  const placeOptionValues = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of adminBusStops) {
+      if (s.nameMl.trim()) set.add(s.nameMl.trim());
+    }
+    for (const p of START_PLACE_OPTIONS) {
+      set.add(p.value);
+    }
+    return set;
+  }, [adminBusStops]);
+
   if (!isOpen) return null;
+
+  const makeBlankStopRow = (): DraftStopRow => {
+    const defaultPlace =
+      adminBusStops[0]?.nameMl?.trim() || START_PLACE_OPTIONS[0]?.value || '';
+    return {
+      uid: `stop-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      placeChoice: defaultPlace || '__custom__',
+      customPlace: '',
+      time24: '',
+    };
+  };
+
+  const resolveDraftStops = (rows: DraftStopRow[]): BusStopTiming[] => {
+    return rows
+      .map((row): BusStopTiming | null => {
+        const place =
+          row.placeChoice === '__custom__' ? row.customPlace.trim() : row.placeChoice.trim();
+        if (!place) return null;
+        const timeStr = row.time24.trim() ? formatTime12hFrom24h(row.time24.trim()) : undefined;
+        return {
+          place,
+          timeStr,
+          minutesFromMidnight: timeStr ? parseTimeToMinutes(timeStr) : undefined,
+        };
+      })
+      .filter((s): s is BusStopTiming => s !== null);
+  };
 
   const handleUnlock = (e: FormEvent) => {
     e.preventDefault();
@@ -223,15 +270,24 @@ export function AdminModal({
       newStartPlaceChoice === '__custom__'
         ? newCustomStartPlace.trim()
         : newStartPlaceChoice.trim();
-    const resolvedRouteId: RouteId =
-      newEndChoice === '__custom__' ? newRoute : newEndChoice;
-    const resolvedEndPlace =
-      newEndChoice === '__custom__'
-        ? newCustomEndPlace.trim() || ROUTE_MAP[resolvedRouteId].nameMl
-        : ROUTE_MAP[resolvedRouteId].nameMl;
+
+    let resolvedRouteId: RouteId = newRoute;
+    let resolvedEndPlace = ROUTE_MAP[newRoute].nameMl;
+
+    if (newEndChoice === '__custom__') {
+      resolvedRouteId = newRoute;
+      resolvedEndPlace = newCustomEndPlace.trim() || ROUTE_MAP[newRoute].nameMl;
+    } else if (newEndChoice.startsWith('stop:')) {
+      resolvedRouteId = newRoute;
+      resolvedEndPlace = newEndChoice.slice(5).trim() || ROUTE_MAP[newRoute].nameMl;
+    } else {
+      resolvedRouteId = newEndChoice as RouteId;
+      resolvedEndPlace = ROUTE_MAP[resolvedRouteId]?.nameMl ?? newRoute;
+    }
 
     const timeStr = formatTime12hFrom24h(newTime24);
     const endTimeStr = newEndTime24 ? formatTime12hFrom24h(newEndTime24) : undefined;
+    const resolvedStops = resolveDraftStops(newStops);
 
     onAddBus({
       routeId: resolvedRouteId,
@@ -240,6 +296,7 @@ export function AdminModal({
       timeStr,
       minutesFromMidnight: parseTimeToMinutes(timeStr),
       startPlace: resolvedStartPlace || undefined,
+      stops: resolvedStops.length > 0 ? resolvedStops : undefined,
       endPlace: resolvedEndPlace || undefined,
       endTimeStr,
       endMinutesFromMidnight: endTimeStr ? parseTimeToMinutes(endTimeStr) : undefined,
@@ -247,6 +304,7 @@ export function AdminModal({
     });
     setNewBusName('');
     setNewCustomStartPlace('');
+    setNewStops([]);
     setNewCustomEndPlace('');
     setNewEndTime24('');
     setNewNote('');
@@ -256,6 +314,18 @@ export function AdminModal({
     setEditingId(bus.id);
     setEditRoute(bus.routeId);
     setEditStartPlace(bus.startPlace ?? '');
+    setEditStops(
+      (bus.stops ?? []).map((s, idx) => {
+        const cleanPlace = s.place.trim();
+        const matchesKnown = placeOptionValues.has(cleanPlace);
+        return {
+          uid: `edit-stop-${bus.id}-${idx}-${Date.now()}`,
+          placeChoice: matchesKnown ? cleanPlace : '__custom__',
+          customPlace: matchesKnown ? '' : cleanPlace,
+          time24: s.timeStr ? formatTime12hTo24h(s.timeStr) : '',
+        };
+      })
+    );
     setEditEndPlace(bus.endPlace ?? ROUTE_MAP[bus.routeId]?.nameMl ?? '');
     setEditBusName(bus.busName);
     setEditTime24(formatTime12hTo24h(bus.timeStr));
@@ -268,6 +338,7 @@ export function AdminModal({
     if (!trimmedName || !editTime24) return;
     const timeStr = formatTime12hFrom24h(editTime24);
     const endTimeStr = editEndTime24.trim() ? formatTime12hFrom24h(editEndTime24.trim()) : undefined;
+    const resolvedStops = resolveDraftStops(editStops);
     onUpdateBus({
       ...bus,
       routeId: editRoute,
@@ -276,6 +347,7 @@ export function AdminModal({
       timeStr,
       minutesFromMidnight: parseTimeToMinutes(timeStr),
       startPlace: editStartPlace.trim() ? editStartPlace.trim() : undefined,
+      stops: resolvedStops.length > 0 ? resolvedStops : undefined,
       endPlace: editEndPlace.trim() ? editEndPlace.trim() : undefined,
       endTimeStr,
       endMinutesFromMidnight: endTimeStr ? parseTimeToMinutes(endTimeStr) : undefined,
@@ -662,18 +734,30 @@ export function AdminModal({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-2">
                     <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400">
-                      സ്റ്റാർട്ട് ചെയ്യുന്ന സ്ഥലം · Starting Place
+                      1. സ്റ്റാർട്ട് ചെയ്യുന്ന സ്ഥലം · Starting Place
                     </label>
                     <select
                       value={newStartPlaceChoice}
                       onChange={(e) => setNewStartPlaceChoice(e.target.value)}
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                     >
-                      {START_PLACE_OPTIONS.map((p) => (
-                        <option key={p.value} value={p.value}>
-                          {p.label}
-                        </option>
-                      ))}
+                      {adminBusStops.length > 0 && (
+                        <optgroup label="ചേർത്ത ബസ് സ്റ്റോപ്പുകൾ · Added Bus Stops">
+                          {adminBusStops.map((s) => (
+                            <option key={`start-stop-${s.id}`} value={s.nameMl}>
+                              {s.nameMl}
+                              {s.nameEn ? ` (${s.nameEn})` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="പ്രധാന സ്ഥലങ്ങൾ · Common Places">
+                        {START_PLACE_OPTIONS.map((p) => (
+                          <option key={p.value} value={p.value}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </optgroup>
                       <option value="__custom__">മറ്റൊരു സ്ഥലം ടൈപ്പ് ചെയ്യുക · Custom Place...</option>
                     </select>
                     {newStartPlaceChoice === '__custom__' && (
@@ -690,7 +774,7 @@ export function AdminModal({
 
                   <div>
                     <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-2">
-                      സ്റ്റാർട്ട് ചെയ്യുന്ന സമയം · Start Time
+                      2. സ്റ്റാർട്ട് ചെയ്യുന്ന സമയം · Start Time
                     </label>
                     <input
                       type="time"
@@ -702,10 +786,10 @@ export function AdminModal({
                   </div>
                 </div>
 
-                {/* 2. Bus Name */}
+                {/* 3. Bus Name */}
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
-                    ബസിന്റെ പേര് · Bus Name
+                    3. ബസിന്റെ പേര് · Bus Name
                   </label>
                   <input
                     type="text"
@@ -717,49 +801,200 @@ export function AdminModal({
                   />
                 </div>
 
-                {/* 3. Ending Place (Route) & Ending Time */}
+                {/* 4. Sequential Intermediate Stops Builder */}
+                <div className="rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-stone-200 dark:border-zinc-800 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-stone-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+                      <span>ഇടയിലുള്ള സ്റ്റോപ്പുകൾ · Next Stops ({newStops.length})</span>
+                    </span>
+                  </div>
+
+                  {newStops.length > 0 && (
+                    <div className="space-y-2.5">
+                      {newStops.map((stopRow, idx) => (
+                        <div
+                          key={stopRow.uid}
+                          className="rounded-xl bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-teal-700 dark:text-teal-400">
+                              അടുത്ത സ്റ്റോപ്പ് {idx + 1} · Stop {idx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewStops((prev) => prev.filter((item) => item.uid !== stopRow.uid))
+                              }
+                              aria-label={`Remove stop ${idx + 1}`}
+                              className="min-h-[32px] px-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>നീക്കുക</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div className="space-y-1.5">
+                              <label className="block text-[11px] font-medium text-stone-500 dark:text-zinc-400">
+                                സ്ഥലം · Stop Place
+                              </label>
+                              <select
+                                value={stopRow.placeChoice}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setNewStops((prev) =>
+                                    prev.map((item) =>
+                                      item.uid === stopRow.uid
+                                        ? { ...item, placeChoice: val }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                              >
+                                {adminBusStops.length > 0 && (
+                                  <optgroup label="ചേർത്ത ബസ് സ്റ്റോപ്പുകൾ · Added Bus Stops">
+                                    {adminBusStops.map((s) => (
+                                      <option key={`${stopRow.uid}-${s.id}`} value={s.nameMl}>
+                                        {s.nameMl}
+                                        {s.nameEn ? ` (${s.nameEn})` : ''}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
+                                <optgroup label="പ്രധാന സ്ഥലങ്ങൾ · Common Places">
+                                  {START_PLACE_OPTIONS.map((p) => (
+                                    <option key={`${stopRow.uid}-${p.value}`} value={p.value}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                                <option value="__custom__">
+                                  മറ്റൊരു സ്ഥലം ടൈപ്പ് ചെയ്യുക · Custom Stop...
+                                </option>
+                              </select>
+                              {stopRow.placeChoice === '__custom__' && (
+                                <input
+                                  type="text"
+                                  required
+                                  value={stopRow.customPlace}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setNewStops((prev) =>
+                                      prev.map((item) =>
+                                        item.uid === stopRow.uid
+                                          ? { ...item, customPlace: val }
+                                          : item
+                                      )
+                                    );
+                                  }}
+                                  placeholder="സ്റ്റോപ്പിന്റെ പേര് (ഉദാ: അരിയല്ലൂർ)"
+                                  className="w-full min-h-[42px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                                />
+                              )}
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-medium text-stone-500 dark:text-zinc-400 mb-1.5">
+                                സമയം (ഓപ്ഷണൽ) · Stop Time
+                              </label>
+                              <input
+                                type="time"
+                                value={stopRow.time24}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setNewStops((prev) =>
+                                    prev.map((item) =>
+                                      item.uid === stopRow.uid ? { ...item, time24: val } : item
+                                    )
+                                  );
+                                }}
+                                className="w-full min-h-[42px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setNewStops((prev) => [...prev, makeBlankStopRow()])}
+                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-dashed border-teal-600/60 dark:border-teal-500/50 bg-teal-50/60 dark:bg-teal-950/25 hover:bg-teal-100/70 dark:hover:bg-teal-950/45 text-teal-800 dark:text-teal-300 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>അടുത്ത സ്റ്റോപ്പ് ചേർക്കുക · Add Next Stop</span>
+                  </button>
+                </div>
+
+                {/* 5. Finishing Stop (Route) & Finish Time */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-2">
                     <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400">
-                      അവസാനിക്കുന്ന സ്ഥലം (റൂട്ട്) · End Place (Route)
+                      അവസാനിക്കുന്ന സ്ഥലം (ഫിനിഷിംഗ് സ്റ്റോപ്പ്) · Finishing Stop
                     </label>
                     <select
                       value={newEndChoice}
                       onChange={(e) => {
-                        const val = e.target.value as RouteId | '__custom__';
+                        const val = e.target.value;
                         setNewEndChoice(val);
-                        if (val !== '__custom__') {
-                          setNewRoute(val);
+                        if (val.startsWith('stop:')) {
+                          const stopName = val.slice(5).toLowerCase();
+                          const matchedRoute = ROUTES.find(
+                            (r) =>
+                              stopName.includes(r.nameMl.toLowerCase()) ||
+                              r.nameMl.toLowerCase().includes(stopName) ||
+                              stopName.includes(r.nameEn.toLowerCase())
+                          );
+                          if (matchedRoute) setNewRoute(matchedRoute.id);
+                        } else if (val !== '__custom__') {
+                          setNewRoute(val as RouteId);
                         }
                       }}
                       className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
                     >
-                      {ROUTES.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.nameMl} ({r.nameEn})
-                        </option>
-                      ))}
+                      {adminBusStops.length > 0 && (
+                        <optgroup label="ചേർത്ത ബസ് സ്റ്റോപ്പുകൾ · Added Bus Stops">
+                          {adminBusStops.map((s) => (
+                            <option key={`end-stop-${s.id}`} value={`stop:${s.nameMl}`}>
+                              {s.nameMl}
+                              {s.nameEn ? ` (${s.nameEn})` : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="പ്രധാന റൂട്ടുകൾ · Main Routes">
+                        {ROUTES.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.nameMl} ({r.nameEn})
+                          </option>
+                        ))}
+                      </optgroup>
                       <option value="__custom__">മറ്റൊരു സ്ഥലം ടൈപ്പ് ചെയ്യുക · Custom Destination...</option>
                     </select>
-                    {newEndChoice === '__custom__' && (
+                    {(newEndChoice === '__custom__' || newEndChoice.startsWith('stop:')) && (
                       <div className="space-y-2">
-                        <input
-                          type="text"
-                          required
-                          value={newCustomEndPlace}
-                          onChange={(e) => setNewCustomEndPlace(e.target.value)}
-                          placeholder="അവസാനിക്കുന്ന സ്ഥലം (ഉദാ: താനൂർ)"
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
-                        />
+                        {newEndChoice === '__custom__' && (
+                          <input
+                            type="text"
+                            required
+                            value={newCustomEndPlace}
+                            onChange={(e) => setNewCustomEndPlace(e.target.value)}
+                            placeholder="അവസാനിക്കുന്ന സ്ഥലം (ഉദാ: താനൂർ)"
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm text-stone-900 dark:text-zinc-100"
+                          />
+                        )}
                         <select
                           value={newRoute}
                           onChange={(e) => setNewRoute(e.target.value as RouteId)}
                           aria-label="Select matching map corridor"
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-700 dark:text-zinc-300"
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-700 dark:text-zinc-300"
                         >
                           {ROUTES.map((r) => (
                             <option key={r.id} value={r.id}>
-                              മാപ്പ് റൂട്ട് · Corridor: {r.nameMl}
+                              മാപ്പ് റൂട്ട് · Map Corridor: {r.nameMl}
                             </option>
                           ))}
                         </select>
@@ -769,7 +1004,7 @@ export function AdminModal({
 
                   <div>
                     <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-2">
-                      അവസാനിക്കുന്ന സമയം · End Time
+                      അവസാനിക്കുന്ന സമയം · Finishing Time
                     </label>
                     <input
                       type="time"
@@ -780,7 +1015,7 @@ export function AdminModal({
                   </div>
                 </div>
 
-                {/* 4. Optional Note */}
+                {/* 6. Optional Note */}
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-zinc-400 mb-1">
                     കുറിപ്പ് (ഓപ്ഷണൽ) · Note (Optional)
@@ -927,6 +1162,106 @@ export function AdminModal({
                             aria-label="Edit end time"
                             className="min-h-[44px] px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-sm font-mono-num text-stone-900 dark:text-zinc-100"
                           />
+
+                          {/* Edit Intermediate Stops */}
+                          <div className="sm:col-span-2 rounded-xl bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 p-2.5 space-y-2">
+                            <div className="text-[11px] font-semibold text-stone-600 dark:text-zinc-400">
+                              ഇടയിലുള്ള സ്റ്റോപ്പുകൾ · Intermediate Stops ({editStops.length})
+                            </div>
+                            {editStops.map((stopRow, idx) => (
+                              <div
+                                key={stopRow.uid}
+                                className="rounded-lg bg-stone-50 dark:bg-zinc-950 border border-stone-200 dark:border-zinc-800 p-2 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-bold text-teal-700 dark:text-teal-400">
+                                    Stop {idx + 1}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditStops((prev) =>
+                                        prev.filter((item) => item.uid !== stopRow.uid)
+                                      )
+                                    }
+                                    className="text-[11px] font-medium text-rose-600 dark:text-rose-400"
+                                  >
+                                    നീക്കുക · Remove
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <select
+                                    value={stopRow.placeChoice}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditStops((prev) =>
+                                        prev.map((item) =>
+                                          item.uid === stopRow.uid
+                                            ? { ...item, placeChoice: val }
+                                            : item
+                                        )
+                                      );
+                                    }}
+                                    className="min-h-[40px] px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-900 dark:text-zinc-100"
+                                  >
+                                    {adminBusStops.map((s) => (
+                                      <option key={`${stopRow.uid}-${s.id}`} value={s.nameMl}>
+                                        {s.nameMl}
+                                      </option>
+                                    ))}
+                                    {START_PLACE_OPTIONS.map((p) => (
+                                      <option key={`${stopRow.uid}-${p.value}`} value={p.value}>
+                                        {p.label}
+                                      </option>
+                                    ))}
+                                    <option value="__custom__">Custom Place...</option>
+                                  </select>
+                                  <input
+                                    type="time"
+                                    value={stopRow.time24}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditStops((prev) =>
+                                        prev.map((item) =>
+                                          item.uid === stopRow.uid
+                                            ? { ...item, time24: val }
+                                            : item
+                                        )
+                                      );
+                                    }}
+                                    className="min-h-[40px] px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs font-mono-num text-stone-900 dark:text-zinc-100"
+                                  />
+                                  {stopRow.placeChoice === '__custom__' && (
+                                    <input
+                                      type="text"
+                                      value={stopRow.customPlace}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditStops((prev) =>
+                                          prev.map((item) =>
+                                            item.uid === stopRow.uid
+                                              ? { ...item, customPlace: val }
+                                              : item
+                                          )
+                                        );
+                                      }}
+                                      placeholder="സ്റ്റോപ്പിന്റെ പേര്"
+                                      className="sm:col-span-2 min-h-[40px] px-2.5 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs text-stone-900 dark:text-zinc-100"
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setEditStops((prev) => [...prev, makeBlankStopRow()])}
+                              className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-dashed border-teal-600/60 text-teal-700 dark:text-teal-300 text-xs font-semibold inline-flex items-center justify-center gap-1"
+                            >
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>അടുത്ത സ്റ്റോപ്പ് ചേർക്കുക · Add Next Stop</span>
+                            </button>
+                          </div>
+
                           <input
                             type="text"
                             value={editNote}
@@ -975,9 +1310,17 @@ export function AdminModal({
                             {bus.endTimeStr ? ` – ${bus.endTimeStr}` : ''}
                           </span>
                         </div>
-                        <div className="text-xs text-stone-500 dark:text-zinc-400 truncate">
-                          {bus.startPlace || bus.endPlace
-                            ? `${bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്'} → ${bus.endPlace || route?.nameMl}`
+                        <div className="text-xs text-stone-500 dark:text-zinc-400 break-words">
+                          {bus.startPlace || bus.stops?.length || bus.endPlace
+                            ? [
+                                bus.startPlace || 'പ്രധാന സ്റ്റോപ്പ്',
+                                ...(bus.stops ?? []).map((s) =>
+                                  s.timeStr ? `${s.place} (${s.timeStr})` : s.place
+                                ),
+                                bus.endPlace || route?.nameMl,
+                              ]
+                                .filter(Boolean)
+                                .join(' → ')
                             : route?.nameMl}
                           {bus.note ? ` · ${bus.note}` : ''}
                         </div>

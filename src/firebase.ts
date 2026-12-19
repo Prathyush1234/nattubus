@@ -166,8 +166,8 @@ export async function signOutAdmin(): Promise<void> {
   await signOut(auth);
 }
 
-function sanitizeScheduleItem(item: BusScheduleItem): Record<string, string | number> {
-  const clean: Record<string, string | number> = {
+function sanitizeScheduleItem(item: BusScheduleItem): Record<string, unknown> {
+  const clean: Record<string, unknown> = {
     id: item.id,
     routeId: item.routeId,
     busName: item.busName,
@@ -179,6 +179,26 @@ function sanitizeScheduleItem(item: BusScheduleItem): Record<string, string | nu
   }
   if (item.startPlace && item.startPlace.trim()) {
     clean.startPlace = item.startPlace.trim().slice(0, 80);
+  }
+  if (Array.isArray(item.stops) && item.stops.length > 0) {
+    const cleanStops = item.stops
+      .filter((s) => s && typeof s.place === 'string' && s.place.trim().length > 0)
+      .slice(0, 30)
+      .map((s) => {
+        const stopObj: Record<string, string | number> = {
+          place: s.place.trim().slice(0, 80),
+        };
+        if (s.timeStr && s.timeStr.trim()) {
+          stopObj.timeStr = s.timeStr.trim().slice(0, 24);
+        }
+        if (typeof s.minutesFromMidnight === 'number' && Number.isFinite(s.minutesFromMidnight)) {
+          stopObj.minutesFromMidnight = s.minutesFromMidnight;
+        }
+        return stopObj;
+      });
+    if (cleanStops.length > 0) {
+      clean.stops = cleanStops;
+    }
   }
   if (item.endPlace && item.endPlace.trim()) {
     clean.endPlace = item.endPlace.trim().slice(0, 80);

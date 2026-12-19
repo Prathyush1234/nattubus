@@ -29,6 +29,12 @@ export interface RouteInfo {
   avgDurationMin: number;
 }
 
+export interface BusStopTiming {
+  place: string;
+  timeStr?: string;
+  minutesFromMidnight?: number;
+}
+
 export interface BusScheduleItem {
   id: string;
   routeId: RouteId;
@@ -37,6 +43,7 @@ export interface BusScheduleItem {
   timeStr: string; // e.g., "6:45 AM"
   minutesFromMidnight: number;
   startPlace?: string;
+  stops?: BusStopTiming[];
   endPlace?: string;
   endTimeStr?: string;
   endMinutesFromMidnight?: number;
